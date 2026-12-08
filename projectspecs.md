@@ -18,7 +18,9 @@ All art, sounds and names are original.
 - Boost meter, filled by boost pads and clean jumps. Slipstream behind another car.
 - Bumping slows you a little; curves push you into the rails, which costs speed. No weapons.
 - Finish screen with winner and standings, **Rematch** button (same room).
-- 4–6 car colours/shapes of our own design; same performance.
+- 6 cars of our own design, picked from collector-style cards; same performance.
+- 3 tracks, picked by the host from cards: Garage Grand Prix, Crossover Eight, Loop Frenzy.
+- Each track sits in its own room: night garage, bedroom, neon arcade.
 - Sounds made in code (Web Audio): engine, boost, jump, bump, countdown, win. Mute button.
 
 ## Taken from good racing games
@@ -46,4 +48,4 @@ tested with at least two players.
 
 ## Not in v1
 
-Accounts, public matchmaking, AI opponents, track editor, multiple tracks.
+Accounts, public matchmaking, AI opponents, track editor.

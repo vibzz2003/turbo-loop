@@ -8,14 +8,21 @@ import { attachGame } from './game.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
+const MOUNTS = [
+  ['/vendor/addons/', 'node_modules/three/examples/jsm'],
+  ['/vendor/', 'node_modules/three/build'],
+  ['/', 'public'],
+];
+
 export function startServer(port, options) {
   const server = http.createServer(async (req, res) => {
     try {
       let url = decodeURIComponent(req.url.split('?')[0]);
       if (url === '/') url = '/index.html';
-      const vendor = url.startsWith('/vendor/');
-      const base = path.join(root, vendor ? 'node_modules/three/build' : 'public');
-      const file = path.join(base, vendor ? url.slice('/vendor/'.length) : url);
+      const [prefix, dir] = MOUNTS.find(([m]) => url.startsWith(m));
+      const base = path.join(root, dir);
+      const file = path.join(base, url.slice(prefix.length));
+      const vendor = prefix !== '/';
       if (!file.startsWith(base + path.sep)) throw new Error('outside root');
       const body = await readFile(file);
       res.writeHead(200, {

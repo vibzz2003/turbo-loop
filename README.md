@@ -12,7 +12,7 @@ Friends on the same Wi-Fi can use `http://<your-computer-ip>:3000`.
 
 ## Play
 
-Create a room, share the code (tap it to copy an invite link), host presses Start.
+Create a room, share the code (tap it to copy an invite link), host picks a track, everyone picks a car, host presses Start.
 Steer with arrows or A/D, brake with ↓/S, boost with Space/↑. Phones get touch buttons.
 
 ## Test

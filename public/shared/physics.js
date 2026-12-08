@@ -1,6 +1,6 @@
 // Driving model, run by the server (authoritative) and by each client for its
 // own car (prediction). Both step it at the same fixed rate.
-import { TRACK, HALF_WIDTH, PADS, RAMPS, OBSTACLES, curveAt, inLoop, wrap } from './track.js';
+import { HALF_WIDTH, curveAt, inLoop, wrap } from './track.js';
 
 export const TICK = 1 / 60;
 export const LAPS = 3;
@@ -20,13 +20,13 @@ export function createCar(slot) {
 }
 
 // Did the car pass track position `at` while moving from a to b?
-const crossed = (a, b, at) => wrap(at - a) < b - a;
+const crossed = (track, a, b, at) => wrap(track, at - a) < b - a;
 
 // Returns a list of events ('pad', 'jump', 'land', 'hit', 'rail') for sounds.
-export function stepCar(c, input, others = []) {
+export function stepCar(track, c, input, others = []) {
   const ev = [];
   const air = c.h > 0 || c.vy > 0;
-  const loop = inLoop(c.s);
+  const loop = inLoop(track, c.s);
 
   c.pad = Math.max(0, c.pad - TICK);
   c.stun = Math.max(0, c.stun - TICK);
@@ -49,7 +49,7 @@ export function stepCar(c, input, others = []) {
   const dir = (input & RIGHT ? 1 : 0) - (input & LEFT ? 1 : 0);
   const grip = Math.min(1, c.v / 12);
   c.x += dir * STEER * grip * (air ? 0.4 : 1) * TICK;
-  if (!air) c.x -= curveAt(c.s) * c.v * c.v * 0.22 * TICK; // pushed to the outside
+  if (!air) c.x -= curveAt(track, c.s) * c.v * c.v * 0.22 * TICK; // pushed to the outside
 
   if (Math.abs(c.x) > EDGE) {
     c.x = Math.sign(c.x) * EDGE;
@@ -69,19 +69,19 @@ export function stepCar(c, input, others = []) {
       ev.push('land');
     }
   } else {
-    if (RAMPS.some((r) => crossed(from, moved, r.s))) {
+    if (track.ramps.some((r) => crossed(track, from, moved, r.s))) {
       c.vy = 4 + c.v * 0.15; c.h = 0.01; ev.push('jump');
     }
-    for (const p of PADS) {
-      if (crossed(from, moved, p.s) && Math.abs(c.x - p.x) < 2.6) {
+    for (const p of track.pads) {
+      if (crossed(track, from, moved, p.s) && Math.abs(c.x - p.x) < 2.6) {
         c.pad = 1.1; c.meter = Math.min(1, c.meter + 0.2); ev.push('pad');
       }
     }
   }
 
   if (c.h < 1.2 && c.stun === 0) {
-    for (const o of OBSTACLES) {
-      if (crossed(from, moved, o.s) && Math.abs(c.x - o.x) < 1.9) {
+    for (const o of track.cones) {
+      if (crossed(track, from, moved, o.s) && Math.abs(c.x - o.x) < 1.9) {
         c.v *= 0.45; c.stun = 1; c.pad = 0; ev.push('hit');
       }
     }
@@ -100,4 +100,4 @@ export function stepCar(c, input, others = []) {
   return ev;
 }
 
-export const raceDistance = () => TRACK.length * LAPS;
+export const raceDistance = (track) => track.length * LAPS;

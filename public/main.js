@@ -1,10 +1,14 @@
-import { TRACK, wrap } from './shared/track.js';
+import { TRACKS, getTrack, wrap } from './shared/track.js';
 import { TICK, LAPS, LEFT, RIGHT, BRAKE, BOOST, stepCar, createCar, raceDistance } from './shared/physics.js';
-import { createScene, makeCar, place, COLORS } from './scene.js';
+import { createScene, place, PLAYER_COLORS as COLORS } from './scene.js';
+import { CARS, makeCar, carPictures } from './cars.js';
 import { unlockAudio, setMuted, setEngine, play } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const view = createScene($('view'));
+let track = TRACKS[0];
+view.setTrack(track);
+let myModel = Math.min(CARS.length - 1, Number(localStorage.getItem('turboCar')) || 0);
 const touchDevice = matchMedia('(pointer: coarse)').matches;
 
 let ws = null;
@@ -53,6 +57,7 @@ function handle(msg) {
     history.replaceState(null, '', `?room=${msg.code}`);
   } else if (msg.t === 'room') {
     room = msg;
+    setTrack(getTrack(msg.track));
     syncCars();
     renderRoom();
   } else if (msg.t === 'countdown') {
@@ -84,7 +89,7 @@ function snapshot(msg) {
     const before = me;
     me = { ...state };
     const others = otherStates();
-    for (const p of pending) stepCar(me, p.k, others);
+    for (const p of pending) stepCar(track, me, p.k, others);
     if (before) {
       for (const key of ['s', 'x', 'h']) offset[key] += before[key] - me[key];
       if (Math.abs(offset.s) > 15) offset = { s: 0, x: 0, h: 0 };
@@ -115,7 +120,7 @@ function syncCars() {
   }
   for (const p of room.players) {
     if (!p.racing || cars.has(p.id)) continue;
-    const mesh = makeCar(p.color, p.id === myId ? null : p.name);
+    const mesh = makeCar(p.model, p.id === myId ? null : p.name, COLORS[p.color % COLORS.length]);
     view.add(mesh);
     cars.set(p.id, { mesh, net: null, at: 0, show: null, finish: 0 });
   }
@@ -174,8 +179,16 @@ function renderRoom() {
   $('hud').hidden = room.phase === 'lobby' || room.phase === 'results';
   $('touch').hidden = !(inRace && touchDevice);
   $('roomcode').textContent = room.code;
+  const model = mine?.model ?? myModel;
+  [...$('cars').children].forEach((c, i) => c.setAttribute('aria-pressed', i === model));
+  [...$('tracks').children].forEach((c) => {
+    c.setAttribute('aria-pressed', c.dataset.id === room.track);
+    c.disabled = !host || room.phase !== 'lobby';
+  });
+  $('trackhint').textContent = host ? '' : '(the host picks)';
+  $('garage').hidden = !host;
   $('players').replaceChildren(...room.players.map((p) =>
-    item(p.name, p.color, [p.id === room.host ? 'host' : '', p.id === myId ? 'you' : ''].filter(Boolean).join(' · '))));
+    item(p.name, p.color, [CARS[p.model].name, p.id === room.host ? 'host' : '', p.id === myId ? 'you' : ''].filter(Boolean).join(' · '))));
   const enough = room.players.length >= 2;
   $('start').hidden = !host || room.phase !== 'lobby';
   $('start').disabled = !enough;
@@ -249,13 +262,14 @@ const playerName = () => {
 };
 addEventListener('pointerdown', unlockAudio);
 addEventListener('keydown', unlockAudio);
-$('create').onclick = () => connect(() => send({ t: 'create', name: playerName() }));
+$('create').onclick = () => connect(() => send({ t: 'create', name: playerName(), model: myModel }));
 $('join').onclick = () => {
   const code = $('code').value.trim();
   if (!code) { $('error').textContent = 'Enter the room code.'; return; }
-  connect(() => send({ t: 'join', name: playerName(), code }));
+  connect(() => send({ t: 'join', name: playerName(), code, model: myModel }));
 };
 $('start').onclick = $('rematch').onclick = (e) => { e.target.blur(); send({ t: 'start' }); };
+$('garage').onclick = () => send({ t: 'garage' });
 for (const b of document.querySelectorAll('.leave')) {
   b.onclick = () => { send({ t: 'leave' }); history.replaceState(null, '', location.pathname); reset(); };
 }
@@ -281,7 +295,7 @@ function tick() {
   if (!racing || !me) return;
   const k = finishTime ? 0 : keys;
   prev = { ...me };
-  const events = stepCar(me, k, finishTime ? [] : otherStates());
+  const events = stepCar(track, me, k, finishTime ? [] : otherStates());
   pending.push({ q: ++seq, k });
   if (pending.length > 240) pending.shift();
   unsent.push(k);
@@ -293,29 +307,46 @@ function tick() {
   if ((k & BOOST) && me.meter > 0) play('boost');
 }
 
+// Top-down outline of a track, fitted into a square canvas.
+function outline(t, size) {
+  const points = t.samples.filter((_, i) => i % 4 === 0).map((a) => a.p);
+  const xs = points.map((p) => p[0]), zs = points.map((p) => p[2]);
+  const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...zs) - Math.min(...zs);
+  const scale = (size - 20) / Math.max(w, d);
+  const x = (p) => (size - w * scale) / 2 + (p[0] - Math.min(...xs)) * scale;
+  const y = (p) => (size - d * scale) / 2 + (p[2] - Math.min(...zs)) * scale;
+  const draw = (g, color, width) => {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    points.forEach((p, i) => (i ? g.lineTo(x(p), y(p)) : g.moveTo(x(p), y(p))));
+    g.closePath();
+    g.stroke();
+  };
+  return { x, y, draw };
+}
+
 const map = $('map').getContext('2d');
-const mapPoints = TRACK.samples.filter((_, i) => i % 4 === 0).map((a) => a.p);
-const xs = mapPoints.map((p) => p[0]), zs = mapPoints.map((p) => p[2]);
-const scale = 130 / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
-const mx = (p) => 10 + (p[0] - Math.min(...xs)) * scale;
-const mz = (p) => 10 + (p[2] - Math.min(...zs)) * scale;
+let mapShape = outline(track, 150);
+
+function setTrack(next) {
+  if (next === track) return;
+  track = next;
+  view.setTrack(track);
+  mapShape = outline(track, 150);
+}
 
 function drawMap() {
   map.clearRect(0, 0, 150, 150);
-  map.strokeStyle = '#ff7a00';
-  map.lineWidth = 4;
-  map.beginPath();
-  mapPoints.forEach((p, i) => (i ? map.lineTo(mx(p), mz(p)) : map.moveTo(mx(p), mz(p))));
-  map.closePath();
-  map.stroke();
+  mapShape.draw(map, '#ff7a00', 4);
   for (const p of room.players) {
     const car = cars.get(p.id);
     if (!car?.show) continue;
-    const w = wrap(car.show.s);
-    const at = TRACK.samples.findLast((a) => a.s <= w).p;
+    const w = wrap(track, car.show.s);
+    const at = track.samples.findLast((a) => a.s <= w).p;
     map.fillStyle = COLORS[p.color % COLORS.length];
     map.beginPath();
-    map.arc(mx(at), mz(at), p.id === myId ? 6 : 4, 0, 7);
+    map.arc(mapShape.x(at), mapShape.y(at), p.id === myId ? 6 : 4, 0, 7);
     map.fill();
     map.strokeStyle = '#fff';
     map.lineWidth = p.id === myId ? 2 : 1;
@@ -323,19 +354,65 @@ function drawMap() {
   }
 }
 
+// ---------- car and track cards ----------
+
+function card(color, picture, title, subtitle) {
+  const b = document.createElement('button');
+  b.className = 'card';
+  b.style.setProperty('--card', color);
+  const brand = document.createElement('b');
+  brand.textContent = 'TURBO LOOP';
+  const name = document.createElement('span');
+  name.textContent = title;
+  const note = document.createElement('em');
+  note.textContent = subtitle;
+  b.append(brand, picture, name, note);
+  return b;
+}
+
+const pictures = carPictures();
+$('cars').replaceChildren(...CARS.map((c, i) => {
+  const img = new Image();
+  img.src = pictures[i];
+  img.alt = '';
+  const b = card(c.card, img, c.name, c.tag);
+  b.onclick = () => {
+    myModel = i;
+    localStorage.setItem('turboCar', i);
+    send({ t: 'car', model: i });
+    b.blur();
+  };
+  return b;
+}));
+
+const THEME_COLORS = { garage: '#2550b8', bedroom: '#b5527a', arcade: '#6a24c9' };
+$('tracks').replaceChildren(...TRACKS.map((t) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 130;
+  const g = canvas.getContext('2d');
+  g.lineJoin = 'round';
+  const shape = outline(t, 130);
+  shape.draw(g, '#fff', 9);
+  shape.draw(g, '#ff7a00', 6);
+  const b = card(THEME_COLORS[t.theme], canvas, t.name, t.blurb);
+  b.dataset.id = t.id;
+  b.onclick = () => { send({ t: 'track', id: t.id }); b.blur(); };
+  return b;
+}));
+
 function drawHud() {
   const mine = cars.get(myId);
   if (!mine?.show) return;
   const order = [...cars.entries()].sort(([, a], [, b]) =>
     (a.finish || Infinity) - (b.finish || Infinity) || (b.show?.s ?? 0) - (a.show?.s ?? 0));
   const rank = order.findIndex(([id]) => id === myId) + 1;
-  const lap = Math.min(LAPS, Math.max(1, Math.floor(me.s / TRACK.length) + 1));
+  const lap = Math.min(LAPS, Math.max(1, Math.floor(me.s / track.length) + 1));
   if (lap > lapShown) {
     lapShown = lap;
     flash(lap === LAPS ? 'FINAL LAP' : `LAP ${lap}`, 1200);
     play('lap');
   }
-  if (finishTime && $('big').textContent !== 'FINISH!') {
+  if (finishTime && racing && $('big').textContent !== 'FINISH!') {
     clearTimeout(flashTimer);
     $('big').textContent = 'FINISH!';
   }
@@ -350,9 +427,12 @@ let last = performance.now();
 let acc = 0;
 let idle = 0;
 function frame(now) {
-  const dt = Math.min(0.25, (now - last) / 1000);
+  const elapsed = Math.min(1, (now - last) / 1000);
   last = now;
-  acc += dt;
+  // Simulate all the time that passed, even if the browser slowed our frames,
+  // so a throttled player doesn't drive in slow motion.
+  acc += elapsed;
+  const dt = Math.min(0.25, elapsed);
   while (acc >= TICK) { acc -= TICK; tick(); }
   const alpha = acc / TICK;
 
@@ -385,13 +465,15 @@ function frame(now) {
       car.show.pad = target.pad;
     }
     const { s, x, h, v, pad } = car.show;
-    place(car.mesh, s, x, h);
+    place(track, car.mesh, s, x, h);
     const u = car.mesh.userData;
     const boosting = pad > 0 || v > 38;
+    // A tag on a car behind us would hang over our own view.
+    if (u.tag) u.tag.visible = s > (cars.get(myId)?.show?.s ?? -Infinity) - 2;
     u.flame.visible = boosting;
     u.flame.scale.z = 0.8 + Math.random() * 0.5;
-    for (const w of u.wheels) w.rotation.x += (v * dt) / 0.55;
-    u.shadow.position.y = 0.06 - h;
+    for (const w of u.wheels) w.rotation.x += (v * dt) / w.userData.radius;
+    u.shadow.position.y = 0.07 - h;
     u.body.rotation.x = h > 0 ? -0.12 : 0;
     i++;
   }
@@ -417,6 +499,6 @@ requestAnimationFrame(frame);
 
 // Used by the browser tests to inspect the game.
 window.turbo = {
-  state: () => ({ me, racing, finishTime, pending: pending.length, offset, cars: cars.size, total: raceDistance() }),
+  state: () => ({ me, racing, finishTime, pending: pending.length, offset, cars: cars.size, total: raceDistance(track), track: track.id, ...view.stats() }),
   press: (k) => { keys = k; },
 };

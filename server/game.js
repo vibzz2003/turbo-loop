@@ -1,5 +1,8 @@
 // Rooms and the authoritative race simulation.
 import { TICK, createCar, stepCar, raceDistance } from '../public/shared/physics.js';
+import { TRACKS, getTrack } from '../public/shared/track.js';
+
+export const CAR_MODELS = 6;
 
 const MAX_PLAYERS = 6;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -9,6 +12,7 @@ const MAX_QUEUE = 180;
 
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 const round = (n) => Math.round(n * 1000) / 1000;
+const isModel = (m) => Number.isInteger(m) && m >= 0 && m < CAR_MODELS;
 
 export function attachGame(wss, { countdown = 3 } = {}) {
   const rooms = new Map();
@@ -20,8 +24,8 @@ export function attachGame(wss, { countdown = 3 } = {}) {
   };
 
   const roomState = (room) => broadcast(room, {
-    t: 'room', code: room.code, phase: room.phase, host: room.players[0]?.id,
-    players: room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, racing: !!p.car })),
+    t: 'room', code: room.code, phase: room.phase, track: room.track.id, host: room.players[0]?.id,
+    players: room.players.map((p) => ({ id: p.id, name: p.name, color: p.color, model: p.model, racing: !!p.car })),
   });
 
   function newCode() {
@@ -32,11 +36,11 @@ export function attachGame(wss, { countdown = 3 } = {}) {
     return code;
   }
 
-  function join(ws, room, name) {
+  function join(ws, room, name, model) {
     const used = new Set(room.players.map((p) => p.color));
     let color = 0;
     while (used.has(color)) color++;
-    const player = { id: nextId++, ws, name, color, car: null };
+    const player = { id: nextId++, ws, name, color, model, car: null };
     room.players.push(player);
     ws.room = room;
     ws.player = player;
@@ -90,8 +94,8 @@ export function attachGame(wss, { countdown = 3 } = {}) {
 
   function advance(room, p, input) {
     const others = room.players.filter((o) => o !== p && o.car && o.finish === null).map((o) => o.car);
-    stepCar(p.car, input, p.finish === null ? others : []);
-    if (p.finish === null && p.car.s >= raceDistance()) {
+    stepCar(room.track, p.car, input, p.finish === null ? others : []);
+    if (p.finish === null && p.car.s >= raceDistance(room.track)) {
       p.finish = room.time;
       room.firstFinish ??= room.time;
     }
@@ -140,7 +144,7 @@ export function attachGame(wss, { countdown = 3 } = {}) {
     snapshot(room);
     broadcast(room, {
       t: 'results',
-      list: racers.map((p) => ({ id: p.id, name: p.name, color: p.color, time: p.finish === null ? null : round(p.finish) })),
+      list: racers.map((p) => ({ id: p.id, name: p.name, color: p.color, model: p.model, time: p.finish === null ? null : round(p.finish) })),
     });
     roomState(room);
   }
@@ -150,21 +154,40 @@ export function attachGame(wss, { countdown = 3 } = {}) {
     if (msg.t === 'create' || msg.t === 'join') {
       if (ws.room) return;
       const name = String(msg.name ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 14) || 'Racer';
+      const model = isModel(msg.model) ? msg.model : 0;
       if (msg.t === 'create') {
-        const room = { code: newCode(), players: [], phase: 'lobby' };
+        const room = { code: newCode(), players: [], phase: 'lobby', track: TRACKS[0] };
         rooms.set(room.code, room);
-        return join(ws, room, name);
+        return join(ws, room, name, model);
       }
       const room = rooms.get(String(msg.code ?? '').trim().toUpperCase());
       if (!room) return send(ws, { t: 'error', message: 'No room with that code.' });
       if (room.players.length >= MAX_PLAYERS) return send(ws, { t: 'error', message: 'That room is full.' });
-      return join(ws, room, name);
+      return join(ws, room, name, model);
     }
     const { room, player } = ws;
     if (!room) return;
     if (msg.t === 'leave') return leave(ws);
+    const idle = room.phase === 'lobby' || room.phase === 'results';
+    const isHost = room.players[0] === player;
+    // Cars and track can only change between races.
+    if (msg.t === 'car') {
+      if (idle && isModel(msg.model)) { player.model = msg.model; roomState(room); }
+      return;
+    }
+    if (msg.t === 'track') {
+      if (idle && isHost && TRACKS.some((t) => t.id === msg.id)) { room.track = getTrack(msg.id); roomState(room); }
+      return;
+    }
+    if (msg.t === 'garage') {
+      if (room.phase === 'results' && isHost) {
+        room.phase = 'lobby';
+        room.players.forEach((p) => { p.car = null; });
+        roomState(room);
+      }
+      return;
+    }
     if (msg.t === 'start') {
-      const idle = room.phase === 'lobby' || room.phase === 'results';
       if (idle && room.players[0] === player && room.players.length >= 2) startRace(room);
       return;
     }

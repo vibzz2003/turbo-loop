@@ -4,10 +4,43 @@
 
 export const HALF_WIDTH = 7;
 
-const CONTROL = [
-  [0, 4, 0], [0, 4, 90], [0, 4, 180], [30, 8, 240], [95, 16, 255], [150, 12, 220],
-  [160, 6, 150], [125, 4, 95], [150, 4, 30], [215, 10, 10], [260, 18, -50],
-  [235, 12, -125], [160, 4, -145], [90, 4, -140], [30, 4, -100],
+// Each track: control points [x, height, z] and the points that carry a loop.
+// Features are given as fractions of the way round.
+const DEFS = [
+  {
+    id: 'garage', name: 'Garage Grand Prix', blurb: 'Two big loops and hill sweepers', theme: 'garage',
+    points: [
+      [0, 4, 0], [0, 4, 90], [0, 4, 180], [30, 8, 240], [95, 16, 255], [150, 12, 220],
+      [160, 6, 150], [125, 4, 95], [150, 4, 30], [215, 10, 10], [260, 18, -50],
+      [235, 12, -125], [160, 4, -145], [90, 4, -140], [30, 4, -100],
+    ],
+    loops: [{ cp: 1, r: 15 }, { cp: 12, r: 13 }],
+    pads: [[0.04, 0], [0.22, -3.5], [0.42, 3.5], [0.6, 0], [0.74, 0]],
+    ramps: [0.3, 0.5, 0.68],
+    cones: [[0.18, 3], [0.24, -1], [0.34, 4], [0.45, -4], [0.55, 0], [0.64, -3.5], [0.65, 4], [0.88, 1]],
+  },
+  {
+    id: 'crossover', name: 'Crossover Eight', blurb: 'A figure eight with a high bridge', theme: 'bedroom',
+    points: [
+      [0, 4, -60], [0, 4, 0], [0, 4, 60], [30, 6, 125], [95, 10, 135], [135, 14, 90], [120, 20, 25],
+      [60, 25, -35], [0, 27, -55], [-60, 23, -65], [-125, 14, -85], [-140, 8, -145], [-90, 4, -175], [-25, 4, -135],
+    ],
+    loops: [{ cp: 1, r: 13 }],
+    pads: [[0.03, 0], [0.3, 3.5], [0.52, 0], [0.7, -3.5], [0.93, 0]],
+    ramps: [0.24, 0.44, 0.82],
+    cones: [[0.2, -3], [0.34, 1], [0.4, 4], [0.6, -4], [0.66, 2], [0.76, 0], [0.88, -2]],
+  },
+  {
+    id: 'frenzy', name: 'Loop Frenzy', blurb: 'Three loops and big air', theme: 'arcade',
+    points: [
+      [0, 4, -120], [0, 4, -45], [0, 4, 45], [0, 4, 120], [35, 8, 185], [110, 16, 200], [180, 10, 165],
+      [200, 6, 80], [200, 6, 0], [200, 6, -80], [180, 12, -165], [110, 24, -195], [40, 10, -180],
+    ],
+    loops: [{ cp: 1, r: 14 }, { cp: 2, r: 11 }, { cp: 8, r: 16 }],
+    pads: [[0.02, 0], [0.36, -3.5], [0.5, 0], [0.76, 3.5]],
+    ramps: [0.4, 0.73, 0.88],
+    cones: [[0.33, 2], [0.46, -4], [0.53, 3], [0.8, -2], [0.93, 4]],
+  },
 ];
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -24,7 +57,7 @@ function catmull(p0, p1, p2, p3, t) {
 }
 
 // Evenly spaced points on the closed base spline.
-function basePath(step) {
+function basePath(CONTROL, step) {
   const n = CONTROL.length;
   const dense = [];
   for (let i = 0; i < n; i++) {
@@ -47,13 +80,13 @@ function basePath(step) {
   return out;
 }
 
-const LOOPS = [{ at: 0.075, r: 15 }, { at: 0.79, r: 13 }]; // fraction of base path
 const SHIFT = HALF_WIDTH + 1.5; // sideways offset so a loop doesn't hit itself
 const EASE = 35;
 
-function build() {
+function build(def) {
   const STEP = 1.5;
-  const base = basePath(STEP);
+  const LOOPS = def.loops;
+  const base = basePath(def.points, STEP);
   const n = base.length;
   const flatRight = (i) => {
     const t = sub(base[(i + 1) % n], base[(i + n - 1) % n]);
@@ -61,7 +94,10 @@ function build() {
   };
   const pts = [];
   const loopRanges = [];
-  const loopAt = LOOPS.map((l) => Math.round(l.at * n));
+  const loopAt = LOOPS.map(({ cp }) => {
+    const dist = (i) => len(sub(base[i], def.points[cp]));
+    return base.reduce((best, _, i) => (dist(i) < dist(best) ? i : best), 0);
+  });
 
   for (let i = 0; i < n; i++) {
     let off = 0;
@@ -118,16 +154,27 @@ function build() {
   });
 
   const loops = loopRanges.map(([a, b]) => [samples[a].s, samples[b].s]);
-  return { samples, length, loops };
+  // Keep features out of loops and their run-ups.
+  const clear = (f) => {
+    let d = f * length;
+    for (const [a, b] of loops) if (d > a - 30 && d < b + 40) d = b + 40;
+    return d;
+  };
+  return {
+    id: def.id, name: def.name, blurb: def.blurb, theme: def.theme, samples, length, loops,
+    pads: def.pads.map(([f, x]) => ({ s: clear(f), x })),
+    ramps: def.ramps.map((f) => ({ s: clear(f) })),
+    cones: def.cones.map(([f, x]) => ({ s: clear(f), x })),
+  };
 }
 
-export const TRACK = build();
-const L = TRACK.length;
+export const TRACKS = DEFS.map(build);
+export const getTrack = (id) => TRACKS.find((t) => t.id === id) || TRACKS[0];
 
-export const wrap = (s) => ((s % L) + L) % L;
+export const wrap = (track, s) => ((s % track.length) + track.length) % track.length;
 
-function indexAt(s) {
-  const a = TRACK.samples;
+function indexAt(track, s) {
+  const a = track.samples;
   let lo = 0, hi = a.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
@@ -136,32 +183,17 @@ function indexAt(s) {
   return lo;
 }
 
-export function curveAt(s) { return TRACK.samples[indexAt(wrap(s))].curve; }
-export function inLoop(s) { const w = wrap(s); return TRACK.loops.some(([a, b]) => w >= a && w <= b); }
+export function curveAt(track, s) { return track.samples[indexAt(track, wrap(track, s))].curve; }
+export function inLoop(track, s) { const w = wrap(track, s); return track.loops.some(([a, b]) => w >= a && w <= b); }
 
 // Position and orientation at distance s.
-export function frameAt(s) {
-  const w = wrap(s);
-  const a = TRACK.samples;
-  const i = indexAt(w);
+export function frameAt(track, s) {
+  const w = wrap(track, s);
+  const a = track.samples;
+  const i = indexAt(track, w);
   const A = a[i], B = a[(i + 1) % a.length];
-  const span = (i + 1 < a.length ? B.s : L) - A.s;
+  const span = (i + 1 < a.length ? B.s : track.length) - A.s;
   const k = span > 0 ? (w - A.s) / span : 0;
   const mix = (u, v) => [u[0] + (v[0] - u[0]) * k, u[1] + (v[1] - u[1]) * k, u[2] + (v[2] - u[2]) * k];
   return { p: mix(A.p, B.p), t: norm(mix(A.t, B.t)), r: norm(mix(A.r, B.r)), u: norm(mix(A.u, B.u)) };
 }
-
-// Features are placed relative to the loops so they never sit inside one.
-const [loop1, loop2] = TRACK.loops;
-const between = (k) => loop1[1] + (loop2[0] - loop1[1]) * k;
-
-export const PADS = [
-  { s: loop1[0] - 30, x: 0 }, { s: between(0.18), x: -3.5 }, { s: between(0.45), x: 3.5 },
-  { s: between(0.72), x: 0 }, { s: loop2[0] - 30, x: 0 },
-];
-export const RAMPS = [{ s: between(0.3) }, { s: between(0.6) }, { s: between(0.9) }];
-export const OBSTACLES = [
-  { s: loop1[1] + 55, x: 3 }, { s: between(0.12), x: -1 }, { s: between(0.24), x: 4 },
-  { s: between(0.39), x: -4 }, { s: between(0.52), x: 0 }, { s: between(0.66), x: -3.5 },
-  { s: between(0.67), x: 4 }, { s: between(0.82), x: 1 },
-];

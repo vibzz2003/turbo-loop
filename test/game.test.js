@@ -2,32 +2,40 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server/index.js';
 import { createBot } from '../tools/bot.js';
-import { TRACK, HALF_WIDTH, PADS, RAMPS, OBSTACLES, frameAt, inLoop } from '../public/shared/track.js';
+import { TRACKS, HALF_WIDTH, frameAt, inLoop } from '../public/shared/track.js';
 import { createCar, stepCar, raceDistance, TICK } from '../public/shared/physics.js';
 
-test('track is closed, smooth, and features avoid the loops', () => {
-  const a = TRACK.samples;
-  for (let i = 0; i < a.length; i++) {
-    const b = a[(i + 1) % a.length];
-    assert.ok(Math.hypot(...a[i].p.map((v, k) => v - b.p[k])) < 3, `gap at sample ${i}`);
-  }
-  for (const f of [...PADS, ...RAMPS, ...OBSTACLES]) assert.ok(!inLoop(f.s), `feature in loop at ${f.s}`);
-  assert.equal(frameAt(0).p.length, 3);
-});
+for (const track of TRACKS) {
+  test(`${track.name}: closed, never runs into itself, features avoid loops`, () => {
+    const a = track.samples;
+    const dist = (p, q) => Math.hypot(...p.map((v, k) => v - q[k]));
+    for (let i = 0; i < a.length; i++) {
+      assert.ok(dist(a[i].p, a[(i + 1) % a.length].p) < 3, `gap at sample ${i}`);
+      for (let j = i + 1; j < a.length; j++) {
+        const along = Math.min(a[j].s - a[i].s, track.length - a[j].s + a[i].s);
+        if (along > 45) assert.ok(dist(a[i].p, a[j].p) > 7, `collision near ${a[i].s.toFixed()} and ${a[j].s.toFixed()}`);
+      }
+    }
+    for (const f of [...track.pads, ...track.ramps, ...track.cones]) {
+      assert.ok(!inLoop(track, f.s) && f.s < track.length, `bad feature at ${f.s}`);
+    }
+    assert.equal(frameAt(track, 0).p.length, 3);
+  });
 
-test('a car on its own stays on track and finishes in a sensible time', () => {
-  const car = createCar(0);
-  let ticks = 0;
-  const seen = new Set();
-  while (car.s < raceDistance() && ticks < 60 * 600) {
-    stepCar(car, 0).forEach((e) => seen.add(e));
-    assert.ok(Math.abs(car.x) <= HALF_WIDTH);
-    ticks++;
-  }
-  const seconds = ticks * TICK;
-  assert.ok(seconds > 60 && seconds < 200, `race took ${seconds}s`);
-  assert.ok(seen.has('jump') && seen.has('land'));
-});
+  test(`${track.name}: a lone car stays on track and finishes in a sensible time`, () => {
+    const car = createCar(0);
+    let ticks = 0;
+    const seen = new Set();
+    while (car.s < raceDistance(track) && ticks < 60 * 600) {
+      stepCar(track, car, 0).forEach((e) => seen.add(e));
+      assert.ok(Math.abs(car.x) <= HALF_WIDTH);
+      ticks++;
+    }
+    const seconds = ticks * TICK;
+    assert.ok(seconds > 60 && seconds < 200, `race took ${seconds}s`);
+    assert.ok(seen.has('jump') && seen.has('land'));
+  });
+}
 
 const until = (fn, ms) => new Promise((resolve, reject) => {
   const end = Date.now() + ms;
@@ -50,6 +58,13 @@ test('two players create, join, race to a winner and rematch', { timeout: 300000
     guest.send({ t: 'start' }); // only the host may start
     await new Promise((r) => setTimeout(r, 300));
     assert.ok(!log.host.some((m) => m.t === 'countdown'));
+    guest.send({ t: 'track', id: 'frenzy' }); // only the host picks the track
+    host.send({ t: 'track', id: 'crossover' });
+    guest.send({ t: 'car', model: 5 });
+    await new Promise((r) => setTimeout(r, 300));
+    const room = log.host.filter((m) => m.t === 'room').at(-1);
+    assert.equal(room.track, 'crossover');
+    assert.equal(room.players[1].model, 5);
     host.send({ t: 'start' });
 
     const results = await until(() => log.guest.find((m) => m.t === 'results'), 250000);

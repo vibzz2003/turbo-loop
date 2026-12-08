@@ -6,7 +6,7 @@
   <title>Turbo Loop</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
-  <script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+  <script type="importmap">{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/addons/" } }</script>
 </head>
 <body>
   <canvas id="view"></canvas>
@@ -24,10 +24,18 @@
     <p id="error" class="error"></p>
   </section>
 
-  <section id="lobby" class="panel" hidden>
-    <p class="sub">Room code (tap to copy invite link)</p>
-    <button id="roomcode" class="code"></button>
-    <ul id="players"></ul>
+  <section id="lobby" class="panel wide" hidden>
+    <div class="lobbyhead">
+      <div>
+        <p class="sub">Room code (tap to copy invite link)</p>
+        <button id="roomcode" class="code"></button>
+      </div>
+      <ul id="players"></ul>
+    </div>
+    <h3>Pick your car</h3>
+    <div id="cars" class="cards"></div>
+    <h3>Track <small id="trackhint"></small></h3>
+    <div id="tracks" class="cards tracks"></div>
     <button id="start">Start race</button>
     <p id="lobbyinfo" class="sub"></p>
     <button class="leave link">Leave room</button>
@@ -39,6 +47,7 @@
     <ol id="standings"></ol>
     <button id="rematch">Rematch</button>
     <p id="rematchinfo" class="sub"></p>
+    <button id="garage" class="alt">Change car or track</button>
     <button class="leave link">Leave room</button>
   </section>
 

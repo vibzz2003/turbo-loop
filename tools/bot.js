@@ -3,10 +3,10 @@
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { LEFT, RIGHT, BOOST, TICK } from '../public/shared/physics.js';
-import { OBSTACLES, wrap } from '../public/shared/track.js';
+import { getTrack, wrap } from '../public/shared/track.js';
 
-export function drive(car) {
-  const next = OBSTACLES.find((o) => wrap(o.s - car.s) < 30 && Math.abs(o.x - car.x) < 2.6);
+export function drive(track, car) {
+  const next = track.cones.find((o) => wrap(track, o.s - car.s) < 30 && Math.abs(o.x - car.x) < 2.6);
   let aim = 0;
   if (next) aim = next.x > 0 ? next.x - 3.5 : next.x + 3.5;
   return (car.x < aim - 0.4 ? RIGHT : car.x > aim + 0.4 ? LEFT : 0) | (car.meter > 0.6 ? BOOST : 0);
@@ -14,17 +14,18 @@ export function drive(car) {
 
 export function createBot(url, { name = 'Bot', code, lag = 0, onMessage } = {}) {
   const ws = new WebSocket(url);
-  const bot = { ws, id: null, code, car: { s: 0, x: 0, meter: 0 }, seq: 0 };
+  const bot = { ws, id: null, code, track: getTrack(), car: { s: 0, x: 0, meter: 0 }, seq: 0 };
   const later = (fn) => (lag ? setTimeout(fn, lag) : fn());
   const send = (m) => later(() => ws.readyState === 1 && ws.send(JSON.stringify(m)));
   let timer, started, sent = 0;
   bot.send = send;
   bot.close = () => { clearInterval(timer); ws.close(); };
-  ws.on('open', () => send(code ? { t: 'join', name, code } : { t: 'create', name }));
+  ws.on('open', () => send(code ? { t: 'join', name, code, model: 3 } : { t: 'create', name, model: 1 }));
   ws.on('close', () => clearInterval(timer));
   ws.on('message', (data) => later(() => {
     const m = JSON.parse(data);
     if (m.t === 'joined') { bot.id = m.id; bot.code = m.code; }
+    if (m.t === 'room') bot.track = getTrack(m.track);
     if (m.t === 'go') {
       bot.seq = 0; sent = 0; started = performance.now();
       clearInterval(timer);
@@ -33,7 +34,7 @@ export function createBot(url, { name = 'Bot', code, lag = 0, onMessage } = {}) 
         const n = Math.min(30, due - sent);
         if (n < 1) return;
         sent += n;
-        send({ t: 'in', q: bot.seq + 1, k: Array(n).fill(drive(bot.car)) });
+        send({ t: 'in', q: bot.seq + 1, k: Array(n).fill(drive(bot.track, bot.car)) });
         bot.seq += n;
       }, 33);
     }
