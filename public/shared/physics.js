@@ -6,11 +6,11 @@ export const TICK = 1 / 60;
 export const LAPS = 2;
 export const LEFT = 1, RIGHT = 2, BRAKE = 4, BOOST = 8;
 
-export const CRUISE = 48;
-const BOOSTED = 76, BRAKED = 24, ACCEL = 30, STEER = 14, GRAVITY = 30;
+export const CRUISE = 64;
+const BOOSTED = 98, BRAKED = 30, ACCEL = 42, STEER = 18, GRAVITY = 30;
 export const CAR_LEN = 3.4, CAR_WIDTH = 2;
 export const FALL_TIME = 3;
-const REACH = 2.3, FLY_OFF_SPEED = 34;
+const REACH = 2.3, FLY_OFF_SPEED = 40;
 const EDGE = HALF_WIDTH - CAR_WIDTH / 2;
 
 export function gridSlot(i) {
@@ -70,7 +70,7 @@ export function stepCar(track, c, input, others = []) {
   c.x += dir * STEER * grip * (air ? 0.4 : 1) * (c.slick > 0 ? 0.15 : 1) * TICK;
   if (c.slick > 0 && !air) c.x += Math.sin(c.slick * 9) * 7 * TICK; // skidding
   const curve = curveAt(track, c.s);
-  if (!air) c.x -= curve * c.v * c.v * 0.33 * TICK; // pushed to the outside
+  if (!air) c.x -= curve * c.v * c.v * 0.2 * TICK; // pushed to the outside
 
   if (Math.abs(c.x) > EDGE) {
     const side = Math.sign(c.x);
@@ -80,7 +80,7 @@ export function stepCar(track, c, input, others = []) {
       return ev;
     }
     c.x = side * EDGE;
-    if (c.v > 30) { c.v -= 18 * TICK; ev.push('rail'); }
+    if (c.v > 40) { c.v -= 18 * TICK; ev.push('rail'); }
   }
 
   const from = c.s;
@@ -121,7 +121,7 @@ export function stepCar(track, c, input, others = []) {
     }
   } else {
     if (track.ramps.some((r) => crossed(track, from, moved, r.s))) {
-      c.vy = 4 + c.v * 0.13; c.h = 0.01; ev.push('jump');
+      c.vy = 4 + c.v * 0.1; c.h = 0.01; ev.push('jump');
     }
     for (const p of track.pads) {
       if (crossed(track, from, moved, p.s) && Math.abs(c.x - p.x) < 2.6) {

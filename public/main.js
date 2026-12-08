@@ -484,7 +484,7 @@ function frame(now) {
     const { s, x, h, v, pad, fall } = car.show;
     place(track, car.mesh, s, x, h);
     const u = car.mesh.userData;
-    const boosting = !fall && (pad > 0 || v > 58);
+    const boosting = !fall && (pad > 0 || v > 74);
     // A tag on a car behind us would hang over our own view.
     if (u.tag) u.tag.visible = s > (cars.get(myId)?.show?.s ?? -Infinity) - 2;
     u.flame.visible = boosting;
@@ -500,7 +500,7 @@ function frame(now) {
   }
 
   const mine = cars.get(myId)?.show;
-  const boosting = !!mine && racing && !mine.fall && (mine.pad > 0 || mine.v > 58);
+  const boosting = !!mine && racing && !mine.fall && (mine.pad > 0 || mine.v > 74);
   if (mine) {
     view.chase(mine.s, mine.fall ? 0 : mine.x, boosting, dt);
     drawHud();
