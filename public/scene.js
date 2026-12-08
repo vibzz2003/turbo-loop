@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { HALF_WIDTH, HAZARDS, frameAt, hazardX, inTunnel } from './shared/track.js';
+import { HALF_WIDTH, HAZARDS, frameAt, hazardX, inTunnel, inGap } from './shared/track.js';
 import { ironMaskGate, portal, heroStatue, heroKinds, relics, TUNNEL_HALF, TUNNEL_HEIGHT } from './monuments.js';
 import { applyEnvironment } from './cars.js';
 
@@ -142,23 +142,25 @@ function buildTrack(group, track, theme) {
   const plastic = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0, envMapIntensity: 0.4, side: THREE.DoubleSide });
   const on = (s, x, h, extra) => ({ at: (d) => place(track, d, s, x, h), ...extra });
 
-  const road = ribbon(track, [[-W, 0], [W, 0]], plastic('#ffffff'));
+  const gap = (i) => track.samples[i].gap;
+  const road = ribbon(track, [[-W, 0], [W, 0]], plastic('#ffffff'), gap);
   road.material.map = roadTexture();
   road.receiveShadow = true;
   group.add(road);
   const n = track.samples.length;
   // The outer rail is missing on sharp bends; a striped kerb marks the drop.
-  const open = (side) => (i) => track.samples[i].open === side;
+  const open = (side) => (i) => track.samples[i].open === side || gap(i);
   const rail = plastic('#b83600');
   for (const side of [-1, 1]) {
     group.add(ribbon(track, [[side * W, 0], [side * (W + 0.15), 1], [side * (W + 0.85), 1], [side * (W + 0.7), -0.6], [side * (W - 1), -0.6]], rail, open(side)));
     group.add(ribbon(track, [[side * (W - 0.9), 0.04], [side * W, 0.04], [side * W, -0.6]],
-      basic('#ffffff', { map: kerbTexture(), side: THREE.DoubleSide }), (i) => !open(side)(i)));
+      basic('#ffffff', { map: kerbTexture(), side: THREE.DoubleSide }), (i) => gap(i) || track.samples[i].open !== side));
   }
 
   // Lit dashes along both rails.
   const dashes = [], joints = [];
   for (let s = 0; s < track.length - 3; s += 5) {
+    if (inGap(track, s)) continue;
     for (const side of [-1, 1]) if (track.samples[Math.min(n - 1, indexOf(track, s))].open !== side) dashes.push(on(s, side * (W + 0.5), 1.04, { s: [0.45, 0.1, 2.2] }));
   }
   instances(group, box, basic('#fff2dc'), dashes);
@@ -187,7 +189,7 @@ function buildTrack(group, track, theme) {
     instances(group, new THREE.PlaneGeometry(6, 3).rotateY(Math.PI), basic('#fff', { map: arrow(dir), side: THREE.DoubleSide }),
       signs.filter((q) => q.side === -dir).map((q) => on(q.s - 14, q.side * (W + 2.5), 3.2)));
   }
-  for (let s = 18; s < track.length; s += 36) joints.push(on(s, 0, -0.35, { s: [W * 2 + 2.2, 0.6, 2.4] }));
+  for (let s = 18; s < track.length; s += 36) if (!inGap(track, s)) joints.push(on(s, 0, -0.35, { s: [W * 2 + 2.2, 0.6, 2.4] }));
   instances(group, box, plastic('#1553d6'), joints);
 
   // Tunnels: an arched tube over the road with lights, and a portal at each end.
@@ -246,6 +248,7 @@ function buildTrack(group, track, theme) {
     if (f.u[1] < 0.9 || f.p[1] < 3) continue;
     if (track.loops.some(([a, b]) => s > a - 40 && s < b + 40)) continue;
     if (inTunnel(track, s)) continue;
+    if (track.jumps.some((j) => s > j.s - 6 && s < j.gap[1] + 6)) continue;
     if (track.samples.some((a) => a.p[1] < f.p[1] - 4 && Math.hypot(a.p[0] - f.p[0], a.p[2] - f.p[2]) < W + 5)) continue;
     const height = f.p[1] + 1.4;
     for (const side of [-1, 1]) {
@@ -298,6 +301,44 @@ function buildTrack(group, track, theme) {
   const wedgeGeo = new THREE.ExtrudeGeometry(wedge, { depth: W * 2 - 0.4, bevelEnabled: false });
   wedgeGeo.rotateY(-Math.PI / 2).translate(W - 0.2, 0, -6);
   instances(group, wedgeGeo, plastic('#ffc400'), track.ramps.map((r) => on(r.s, 0, 0)));
+
+  // Big jumps: a striped kicker, a gap in the road with glowing lips, a
+  // landing ramp, and JUMP boards on the run-up.
+  if (track.jumps.length) {
+    const kick = new THREE.Shape();
+    kick.moveTo(0, 0); kick.lineTo(9, 0); kick.lineTo(9, 1.8); kick.lineTo(8.4, 1.8);
+    const kickGeo = new THREE.ExtrudeGeometry(kick, { depth: W * 2, bevelEnabled: false });
+    kickGeo.rotateY(-Math.PI / 2).translate(W, 0, -9);
+    const land = new THREE.Shape();
+    land.moveTo(0, 0); land.lineTo(0, 1.2); land.lineTo(10, 0);
+    const landGeo = new THREE.ExtrudeGeometry(land, { depth: W * 2, bevelEnabled: false });
+    landGeo.rotateY(-Math.PI / 2).translate(W, 0, 0);
+    const kickTex = canvasTexture(128, 128, (g) => {
+      g.fillStyle = '#ffd400'; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = '#d4101c';
+      for (let x = -128; x < 256; x += 40) { g.beginPath(); g.moveTo(x, 128); g.lineTo(x + 20, 128); g.lineTo(x + 148, 0); g.lineTo(x + 128, 0); g.fill(); }
+    }, [0.15, 0.15]);
+    const kickMat = new THREE.MeshStandardMaterial({ map: kickTex, roughness: 0.45, envMapIntensity: 0.4 });
+    instances(group, kickGeo, kickMat, track.jumps.map((j) => on(j.s, 0, 0)));
+    instances(group, landGeo, kickMat, track.jumps.map((j) => on(j.gap[1], 0, 0)));
+    const lips = [], caps = [], boards = [];
+    for (const j of track.jumps) {
+      for (const at of j.gap) {
+        lips.push(on(at, 0, 0.1, { s: [W * 2 + 1.6, 0.25, 0.5] }));
+        caps.push(on(at, 0, -0.7, { s: [W * 2 + 1.7, 1.4, 0.8] }));
+      }
+      for (const side of [-1, 1]) boards.push(on(j.s - 45, side * (W + 3), 3.6));
+    }
+    instances(group, box, basic(theme.glow[0]), lips);
+    instances(group, box, plastic('#b83600'), caps);
+    const board = canvasTexture(256, 96, (g) => {
+      g.fillStyle = '#ffd400'; g.fillRect(0, 0, 256, 96);
+      g.fillStyle = '#14100a'; g.fillRect(6, 6, 244, 84);
+      g.fillStyle = '#ffd400'; g.font = 'italic 900 64px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('JUMP!', 128, 52);
+    });
+    instances(group, new THREE.PlaneGeometry(8, 3).rotateY(Math.PI), basic('#fff', { map: board, side: THREE.DoubleSide }), boards);
+  }
 
   // Hazards: cones, striped barriers, oil (mud, ice) slicks, crushers and gates.
   const of = (type) => track.hazards.filter((o) => o.type === type);

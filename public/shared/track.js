@@ -3,7 +3,7 @@
 // the track), x (sideways, + is right) and h (height above the surface).
 
 export const HALF_WIDTH = 9;
-const SPREAD = 2.1, RISE = 1.4; // how much the layouts below are enlarged
+const SPREAD = 4.2, RISE = 2; // how much the layouts below are enlarged
 
 // Hazards: half = how close sideways counts as touching ('gate': half-width
 // of its opening, and everything outside the opening is solid).
@@ -20,6 +20,10 @@ export const hazardX = (o, t) => {
   return h.swing ? Math.sin(t * h.rate + o.s) * h.swing : o.x;
 };
 
+// Jumps: a kicker, then a gap in the road the car must fly over. Too slow
+// (braking) and it drops into the gap and is put back after it.
+export const JUMP = { gapFrom: 3, gap: 44, span: 100 };
+
 // Each track: control points [x, height, z], the points that carry a loop and
 // tunnels [where, length in metres]. Features are fractions of the way round;
 // a 'chicane' becomes two barriers on alternate sides.
@@ -34,12 +38,13 @@ const DEFS = [
     loops: [{ cp: 1, r: 15 }, { cp: 12, r: 13 }],
     tunnels: [[0.44, 110]],
     pads: [[0.04, 0], [0.22, -3.5], [0.42, 3.5], [0.6, 0], [0.74, 0]],
+    jumps: [0.1, 0.36, 0.64, 0.86],
     ramps: [0.3, 0.5, 0.68],
     hazards: [[0.08, 'gate'], [0.12, 'cone', -2], [0.16, 'chicane', 1], [0.21, 'oil', 0], [0.26, 'slider'], [0.31, 'barrier', 5], [0.35, 'gate'], [0.4, 'oil', 3],
       [0.47, 'cone', 0], [0.52, 'slider'], [0.56, 'chicane', -1], [0.62, 'barrier', -4.5], [0.66, 'oil', -3], [0.72, 'gate'], [0.78, 'slider'], [0.83, 'chicane', 1], [0.88, 'cone', -5], [0.93, 'gate']],
   },
   {
-    id: 'crossover', name: 'Crossover Eight', blurb: 'A figure eight under a high bridge', theme: 'bedroom', spread: 2.5,
+    id: 'crossover', name: 'Crossover Eight', blurb: 'A figure eight under a high bridge', theme: 'bedroom', spread: 5,
     points: [
       [0, 4, -60], [0, 4, 0], [0, 4, 60], [30, 6, 125], [95, 10, 135], [135, 14, 90], [120, 20, 25],
       [60, 25, -35], [0, 27, -55], [-60, 23, -65], [-125, 14, -85], [-140, 8, -145], [-90, 4, -175], [-25, 4, -135],
@@ -47,6 +52,7 @@ const DEFS = [
     loops: [{ cp: 1, r: 13 }],
     tunnels: [[0.2, 90]],
     pads: [[0.03, 0], [0.3, 3.5], [0.52, 0], [0.7, -3.5], [0.93, 0]],
+    jumps: [0.12, 0.4, 0.66, 0.88],
     ramps: [0.24, 0.44, 0.82],
     hazards: [[0.09, 'cone', -4], [0.13, 'chicane', 1], [0.18, 'oil', -2], [0.26, 'slider'], [0.31, 'gate'], [0.36, 'barrier', -5], [0.41, 'oil', 3], [0.47, 'chicane', -1],
       [0.53, 'slider'], [0.58, 'gate'], [0.63, 'cone', 5], [0.68, 'barrier', 0], [0.74, 'oil', -4], [0.79, 'gate'], [0.85, 'slider'], [0.9, 'chicane', 1]],
@@ -60,6 +66,7 @@ const DEFS = [
     loops: [{ cp: 1, r: 14 }, { cp: 2, r: 11 }, { cp: 8, r: 16 }],
     tunnels: [[0.78, 100]],
     pads: [[0.02, 0], [0.36, -3.5], [0.5, 0], [0.76, 3.5]],
+    jumps: [0.2, 0.47, 0.62, 0.92],
     ramps: [0.4, 0.73, 0.88],
     hazards: [[0.12, 'cone', 3], [0.28, 'gate'], [0.33, 'slider'], [0.38, 'chicane', -1], [0.44, 'oil', 2], [0.5, 'barrier', 5], [0.55, 'gate'],
       [0.66, 'slider'], [0.7, 'cone', -3], [0.76, 'oil', -2], [0.8, 'chicane', 1], [0.85, 'gate'], [0.9, 'slider'], [0.95, 'cone', 4]],
@@ -74,6 +81,7 @@ const DEFS = [
     loops: [{ cp: 1, r: 18 }, { cp: 13, r: 15 }],
     tunnels: [[0.24, 120], [0.62, 100]],
     pads: [[0.03, 0], [0.2, -4], [0.38, 4], [0.55, 0], [0.72, -4], [0.9, 0]],
+    jumps: [0.08, 0.3, 0.46, 0.7, 0.92],
     ramps: [0.16, 0.33, 0.5, 0.67, 0.86],
     hazards: [[0.09, 'oil', 3], [0.13, 'gate'], [0.19, 'chicane', 1], [0.29, 'slider'], [0.34, 'barrier', -5], [0.39, 'gate'], [0.43, 'oil', -2], [0.47, 'slider'],
       [0.52, 'chicane', -1], [0.57, 'gate'], [0.7, 'barrier', 5], [0.74, 'slider'], [0.78, 'oil', 4], [0.82, 'gate'], [0.87, 'chicane', 1], [0.91, 'cone', 0], [0.95, 'slider']],
@@ -88,6 +96,7 @@ const DEFS = [
     loops: [{ cp: 1, r: 16 }],
     tunnels: [[0.3, 120], [0.72, 90]],
     pads: [[0.04, 0], [0.2, 4], [0.4, -4], [0.6, 0], [0.8, 4]],
+    jumps: [0.08, 0.34, 0.56, 0.76, 0.94],
     ramps: [0.25, 0.45, 0.65, 0.88],
     hazards: [[0.1, 'barrier', -4], [0.14, 'gate'], [0.18, 'oil', 3], [0.23, 'chicane', 1], [0.36, 'slider'], [0.41, 'cone', 2], [0.47, 'gate'], [0.52, 'chicane', -1],
       [0.57, 'oil', -3], [0.62, 'slider'], [0.67, 'barrier', 5], [0.78, 'gate'], [0.83, 'chicane', 1], [0.9, 'slider'], [0.95, 'cone', -3]],
@@ -102,6 +111,7 @@ const DEFS = [
     loops: [{ cp: 1, r: 14 }],
     tunnels: [[0.5, 120]],
     pads: [[0.05, 0], [0.25, -4], [0.45, 4], [0.65, 0], [0.85, -4]],
+    jumps: [0.08, 0.32, 0.54, 0.72, 0.9],
     ramps: [0.2, 0.4, 0.6, 0.8],
     hazards: [[0.1, 'oil', 0], [0.14, 'gate'], [0.18, 'chicane', -1], [0.23, 'oil', 4], [0.28, 'slider'], [0.33, 'barrier', 4], [0.38, 'oil', -3], [0.43, 'gate'],
       [0.56, 'chicane', 1], [0.61, 'oil', 2], [0.66, 'slider'], [0.7, 'cone', -4], [0.75, 'gate'], [0.8, 'oil', -2], [0.86, 'chicane', -1], [0.92, 'slider']],
@@ -109,7 +119,7 @@ const DEFS = [
 ];
 
 // Bends this tight have no outer rail: too fast and you fly off.
-export const SHARP = 0.0095;
+export const SHARP = 0.0052;
 // Which side (-1 or 1) is open at this point, or 0 where both rails stand.
 export const openSide = (curve) => (Math.abs(curve) > SHARP ? -Math.sign(curve) : 0);
 
@@ -227,7 +237,8 @@ function build(def) {
   const loops = loopRanges.map(([a, b]) => [samples[a].s, samples[b].s]);
 
   // Tunnels: kept clear of loops. Inside one there is no drop-off.
-  const tunnels = (def.tunnels || []).map(([f, size]) => {
+  const tunnels = (def.tunnels || []).map(([f, sz]) => {
+    const size = sz * 2;
     let a = f * length;
     for (const [la, lb] of loops) if (a + size > la - 30 && a < lb + 30) a = lb + 30;
     return [a, a + size];
@@ -239,10 +250,29 @@ function build(def) {
     for (const [a, b] of loops) if (d > a - 40 && d < b + 45) d = b + 45;
     return d;
   };
-  const bendNear = (d) => samples.some((a) => Math.abs(a.s - d) < 34 && Math.abs(a.curve) > SHARP);
-  const open = (f) => {
+  const bendNear = (d, back = 34, ahead = 34) => samples.some((a) => a.s > d - back && a.s < d + ahead && Math.abs(a.curve) > SHARP);
+  // Jumps need a straight run with no tunnel, loop or bend.
+  const jumps = [];
+  for (const f of def.jumps || []) {
     let d = clear(f);
-    for (let i = 0; i < 80 && bendNear(d); i++) d = clear((d + 5) / length);
+    const bad = (x) => bendNear(x, 20, JUMP.span + 10) || x + JUMP.span > length - 30 ||
+      tunnels.some(([a, b]) => x + JUMP.span > a - 20 && x < b + 20) ||
+      loops.some(([a, b]) => x + JUMP.span > a - 40 && x < b + 45) ||
+      jumps.some((j) => Math.abs(j.s - x) < JUMP.span + 120);
+    for (let i = 0; i < 300 && bad(d); i++) d = clear((d + 8) / length);
+    if (!bad(d)) jumps.push({ s: d, gap: [d + JUMP.gapFrom, d + JUMP.gapFrom + JUMP.gap] });
+  }
+  jumps.sort((a, b) => a.s - b.s);
+  // Nothing else goes on a jump's run-up, gap or landing.
+  const nearJump = (d) => jumps.some((j) => d > j.s - 45 && d < j.s + JUMP.span + 15);
+  const free = (f) => {
+    let d = clear(f);
+    for (let i = 0; i < 80 && nearJump(d); i++) d = clear((d + 10) / length);
+    return d;
+  };
+  const open = (f) => {
+    let d = free(f);
+    for (let i = 0; i < 120 && (bendNear(d) || nearJump(d)); i++) d = clear((d + 5) / length);
     return d;
   };
   // Never two hazards close together; drop any that no longer fit.
@@ -259,13 +289,19 @@ function build(def) {
     { s: o.s, type: 'barrier', x: 4.6 * o.x },
     { s: o.s + 13, type: 'barrier', x: -4.6 * o.x },
   ]));
-  samples.forEach((a) => { a.open = a.tunnel ? 0 : openSide(a.curve); });
+  samples.forEach((a) => {
+    a.open = a.tunnel ? 0 : openSide(a.curve);
+    a.gap = jumps.some((j) => a.s >= j.gap[0] && a.s <= j.gap[1]);
+  });
+  // Twice the track, so a second set of hazards between the listed ones.
+  const listed = def.hazards;
+  const extra = listed.map(([f], i) => { const [, type, x] = listed[(i + 3) % listed.length]; return [(f + 0.026) % 1, type, x]; });
   return {
     id: def.id, name: def.name, blurb: def.blurb, theme: def.theme, samples, length, loops,
-    pads: def.pads.map(([f, x]) => ({ s: clear(f), x })),
-    ramps: def.ramps.map((f) => ({ s: clear(f) })),
-    hazards: chicanes(spaced(def.hazards.map(([f, type, x = 0]) => ({ s: open(f), type, x })))),
-    tunnels,
+    pads: def.pads.map(([f, x]) => ({ s: free(f), x })),
+    ramps: def.ramps.map((f) => ({ s: free(f) })),
+    hazards: chicanes(spaced([...listed, ...extra].map(([f, type, x = 0]) => ({ s: open(f), type, x })))),
+    tunnels, jumps,
   };
 }
 
@@ -287,6 +323,7 @@ function indexAt(track, s) {
 export function openAt(track, s) { return track.samples[indexAt(track, wrap(track, s))].open; }
 export function inTunnel(track, s) { const w = wrap(track, s); return track.tunnels.some(([a, b]) => w >= a && w <= b); }
 export function curveAt(track, s) { return track.samples[indexAt(track, wrap(track, s))].curve; }
+export function inGap(track, s) { const w = wrap(track, s); return track.jumps.some((j) => w >= j.gap[0] && w <= j.gap[1]); }
 export function inLoop(track, s) { const w = wrap(track, s); return track.loops.some(([a, b]) => w >= a && w <= b); }
 
 // Position and orientation at distance s.

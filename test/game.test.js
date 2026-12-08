@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server/index.js';
 import { createBot, drive } from '../tools/bot.js';
-import { TRACKS, HALF_WIDTH, frameAt, inLoop, HAZARDS, hazardX } from '../public/shared/track.js';
-import { createCar, stepCar, raceDistance, TICK, LEFT, RIGHT, CRUISE } from '../public/shared/physics.js';
+import { TRACKS, HALF_WIDTH, frameAt, inLoop, inGap, HAZARDS, hazardX } from '../public/shared/track.js';
+import { createCar, stepCar, raceDistance, TICK, LEFT, RIGHT, BRAKE, CRUISE } from '../public/shared/physics.js';
 
 for (const track of TRACKS) {
   test(`${track.name}: closed, never runs into itself, features avoid loops`, () => {
@@ -18,8 +18,10 @@ for (const track of TRACKS) {
     }
     for (const f of [...track.pads, ...track.ramps, ...track.hazards]) {
       assert.ok(!inLoop(track, f.s) && f.s < track.length, `bad feature at ${f.s}`);
+      assert.ok(!track.jumps.some((j) => f.s > j.s - 20 && f.s < j.gap[1] + 30), `feature on a jump at ${f.s}`);
     }
-    assert.ok(track.length > 2400, `only ${track.length} long`);
+    assert.ok(track.length > 4500, `only ${track.length} long`);
+    assert.ok(track.jumps.length >= 4, `only ${track.jumps.length} jumps`);
     // Nothing else may pass through a tunnel's tube.
     assert.ok(track.tunnels.length > 0);
     for (const [ta, tb] of track.tunnels) {
@@ -46,7 +48,7 @@ for (const track of TRACKS) {
       ticks++;
     }
     const seconds = ticks * TICK;
-    assert.ok(seconds > 60 && seconds < 300, `race took ${seconds}s`);
+    assert.ok(seconds > 120 && seconds < 600, `race took ${seconds}s`);
     assert.ok(seen.has('jump') && seen.has('land'));
     assert.ok(!seen.has('fall'), 'careful driving never leaves the track');
   });
@@ -62,6 +64,19 @@ for (const track of TRACKS) {
     while (car.fall) { stepCar(track, car, 0); ticks++; }
     assert.ok(Math.abs(ticks * TICK - 3) < 0.1);
     assert.deepEqual([car.x, car.h, car.v], [0, 0, 0]);
+  });
+
+  test(`${track.name}: jumps clear the gap at speed; too slow drops in and comes back after it`, () => {
+    for (const j of track.jumps) {
+      const fast = { ...createCar(0), s: j.s - 10, x: 0, v: CRUISE };
+      const events = [];
+      for (let i = 0; i < 150; i++) events.push(...stepCar(track, fast, 0));
+      assert.ok(events.includes('jump') && !events.includes('fall') && fast.s > j.gap[1], `fast car at ${j.s}`);
+      const slow = { ...createCar(0), s: j.s - 10, x: 0, v: 28 };
+      let fell = false;
+      for (let i = 0; i < 400; i++) if (stepCar(track, slow, BRAKE).includes('fall')) fell = true;
+      assert.ok(fell && slow.s > j.gap[1] && !inGap(track, slow.s), `slow car at ${j.s}`);
+    }
   });
 
   test(`${track.name}: a cone stops the car until it steers round`, () => {

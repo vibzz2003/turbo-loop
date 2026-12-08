@@ -1,6 +1,6 @@
 // Driving model, run by the server (authoritative) and by each client for its
 // own car (prediction). Both step it at the same fixed rate.
-import { HALF_WIDTH, HAZARDS, hazardX, curveAt, openAt, inLoop, wrap } from './track.js';
+import { HALF_WIDTH, HAZARDS, hazardX, curveAt, openAt, inLoop, inGap, wrap } from './track.js';
 
 export const TICK = 1 / 60;
 export const LAPS = 2;
@@ -38,6 +38,9 @@ export function stepCar(track, c, input, others = []) {
     c.vy -= 16 * TICK;
     c.h = Math.max(-14, c.h + c.vy * TICK);
     if (c.fall === 0) {
+      // Dropped into a jump's gap: come back on the landing side.
+      const gap = track.jumps.find((j) => wrap(track, c.s - j.gap[0]) <= j.gap[1] - j.gap[0] + 1);
+      if (gap) c.s += wrap(track, gap.gap[1] - c.s) + 4;
       Object.assign(c, { x: 0, h: 0, vy: 0, v: 0, side: 0, stun: 1.5 });
       ev.push('reset');
     }
@@ -120,8 +123,15 @@ export function stepCar(track, c, input, others = []) {
       ev.push('land');
     }
   } else {
-    if (track.ramps.some((r) => crossed(track, from, moved, r.s))) {
+    if (track.jumps.some((j) => crossed(track, from, moved, j.s))) {
+      c.vy = 10 + c.v * 0.1; c.h = 0.01; ev.push('jump');
+    } else if (track.ramps.some((r) => crossed(track, from, moved, r.s))) {
       c.vy = 4 + c.v * 0.1; c.h = 0.01; ev.push('jump');
+    } else if (inGap(track, c.s)) {
+      // Nothing under the wheels.
+      Object.assign(c, { fall: FALL_TIME, side: 0, vy: -2, h: Math.max(c.h, 0.01), pad: 0 });
+      ev.push('fall');
+      return ev;
     }
     for (const p of track.pads) {
       if (crossed(track, from, moved, p.s) && Math.abs(c.x - p.x) < 2.6) {
