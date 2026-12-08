@@ -2,14 +2,17 @@
 // Joins a room and drives, dodging cones. Optional LAG_MS adds one-way delay.
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { LEFT, RIGHT, BOOST, TICK } from '../public/shared/physics.js';
-import { getTrack, wrap } from '../public/shared/track.js';
+import { LEFT, RIGHT, BRAKE, BOOST, TICK } from '../public/shared/physics.js';
+import { getTrack, wrap, curveAt, openSide } from '../public/shared/track.js';
 
 export function drive(track, car) {
-  const next = track.cones.find((o) => wrap(track, o.s - car.s) < 30 && Math.abs(o.x - car.x) < 2.6);
-  let aim = 0;
+  const next = track.cones.find((o) => wrap(track, o.s - car.s) < 34 && Math.abs(o.x - car.x) < 2.8);
+  const bend = [0, 8, 16, 24].map((d) => openSide(curveAt(track, car.s + d))).find(Boolean) || 0;
+  let aim = bend * -2.5; // stay away from the open side
   if (next) aim = next.x > 0 ? next.x - 3.5 : next.x + 3.5;
-  return (car.x < aim - 0.4 ? RIGHT : car.x > aim + 0.4 ? LEFT : 0) | (car.meter > 0.6 ? BOOST : 0);
+  const steer = car.x < aim - 0.4 ? RIGHT : car.x > aim + 0.4 ? LEFT : 0;
+  const slow = bend && car.x * bend > 1.5 ? BRAKE : 0;
+  return steer | slow | (!bend && car.meter > 0.6 ? BOOST : 0);
 }
 
 export function createBot(url, { name = 'Bot', code, lag = 0, onMessage } = {}) {

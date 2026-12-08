@@ -16,7 +16,9 @@ All art, sounds and names are original.
 - 3-2-1 countdown, 3 laps (about 2 minutes).
 - Track: curves, lane choice, boost pads, jump ramps, loops, a few obstacles.
 - Boost meter, filled by boost pads and clean jumps. Slipstream behind another car.
-- Bumping slows you a little; curves push you into the rails, which costs speed. No weapons.
+- Bumping slows you a little. Cones are solid: you stop and steer round.
+- Sharp bends (yellow arrows) have no outer rail: too fast and you fly off, back after 3 s.
+- Original theme music, with its own on/off button. No weapons.
 - Finish screen with winner and standings, **Rematch** button (same room).
 - 6 cars of our own design, picked from collector-style cards; same performance.
 - 3 tracks, picked by the host from cards: Garage Grand Prix, Crossover Eight, Loop Frenzy.

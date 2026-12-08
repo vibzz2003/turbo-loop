@@ -2,7 +2,7 @@ import { TRACKS, getTrack, wrap } from './shared/track.js';
 import { TICK, LAPS, LEFT, RIGHT, BRAKE, BOOST, stepCar, createCar, raceDistance } from './shared/physics.js';
 import { createScene, place, PLAYER_COLORS as COLORS } from './scene.js';
 import { CARS, makeCar, carPictures } from './cars.js';
-import { unlockAudio, setMuted, setEngine, play } from './audio.js';
+import { unlockAudio, setMuted, setMusic, setEngine, play } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const view = createScene($('view'));
@@ -75,8 +75,8 @@ function handle(msg) {
 
 function snapshot(msg) {
   raceTime = msg.time;
-  for (const [id, s, x, h, vy, v, meter, pad, stun, ack, finish] of msg.cars) {
-    const state = { s, x, h, vy, v, meter, pad, stun };
+  for (const [id, s, x, h, vy, v, meter, pad, stun, ack, finish, fall, side] of msg.cars) {
+    const state = { s, x, h, vy, v, meter, pad, stun, fall, side };
     const car = cars.get(id);
     if (!car) continue;
     car.net = state;
@@ -104,7 +104,7 @@ function snapshot(msg) {
 function otherStates() {
   const out = [];
   for (const [id, car] of cars) {
-    if (id === myId || !car.net || car.finish) continue;
+    if (id === myId || !car.net || car.finish || car.net.fall) continue;
     const age = racing ? Math.min(0.3, (performance.now() - car.at) / 1000 + latency) : 0;
     out.push({ ...car.net, s: car.net.s + car.net.v * age });
   }
@@ -205,6 +205,7 @@ const timeText = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5,
 function showResults(list) {
   racing = false;
   $('big').textContent = '';
+  $('warning').textContent = '';
   const won = list[0]?.id === myId;
   $('winner').textContent = won ? '🏆 You win!' : `🏆 ${list[0]?.name ?? 'Nobody'} wins!`;
   $('standings').replaceChildren(...list.map((p, i) =>
@@ -281,6 +282,15 @@ $('roomcode').onclick = async () => {
     $('lobbyinfo').textContent = location.href;
   }
 };
+let musicOn = localStorage.getItem('turboMusic') !== 'off';
+const showMusic = () => { $('music').style.opacity = musicOn ? 1 : 0.4; setMusic(musicOn); };
+showMusic();
+$('music').onclick = (e) => {
+  musicOn = !musicOn;
+  localStorage.setItem('turboMusic', musicOn ? 'on' : 'off');
+  showMusic();
+  e.target.blur();
+};
 let muted = false;
 $('mute').onclick = (e) => {
   muted = !muted;
@@ -291,6 +301,7 @@ $('mute').onclick = (e) => {
 
 // ---------- loop ----------
 
+let lastKeys = 0;
 function tick() {
   if (!racing || !me) return;
   const k = finishTime ? 0 : keys;
@@ -304,7 +315,9 @@ function tick() {
     unsent = [];
   }
   for (const e of events) play(e);
-  if ((k & BOOST) && me.meter > 0) play('boost');
+  const pressed = (k & BOOST) && !(lastKeys & BOOST);
+  if (pressed && me.meter > 0 && !me.fall) play('boost');
+  lastKeys = k;
 }
 
 // Top-down outline of a track, fitted into a square canvas.
@@ -416,6 +429,7 @@ function drawHud() {
     clearTimeout(flashTimer);
     $('big').textContent = 'FINISH!';
   }
+  $('warning').textContent = racing && me.fall ? `OFF TRACK! Back in ${Math.ceil(me.fall)}` : '';
   $('place').textContent = `${rank}/${order.length}`;
   $('lap').textContent = `LAP ${lap}/${LAPS}`;
   $('clock').textContent = timeText(finishTime || raceTime);
@@ -448,7 +462,8 @@ function frame(now) {
       target = {
         s: prev.s + (me.s - prev.s) * alpha + offset.s,
         x: prev.x + (me.x - prev.x) * alpha + offset.x,
-        h: Math.max(0, prev.h + (me.h - prev.h) * alpha + offset.h),
+        h: prev.h + (me.h - prev.h) * alpha + offset.h,
+        fall: me.fall,
         v: me.v, pad: me.pad,
       };
       car.show = target;
@@ -463,25 +478,30 @@ function frame(now) {
       car.show.h += (target.h - car.show.h) * k;
       car.show.v = target.v;
       car.show.pad = target.pad;
+      car.show.fall = target.fall;
     }
-    const { s, x, h, v, pad } = car.show;
+    const { s, x, h, v, pad, fall } = car.show;
     place(track, car.mesh, s, x, h);
     const u = car.mesh.userData;
-    const boosting = pad > 0 || v > 38;
+    const boosting = !fall && (pad > 0 || v > 39);
     // A tag on a car behind us would hang over our own view.
     if (u.tag) u.tag.visible = s > (cars.get(myId)?.show?.s ?? -Infinity) - 2;
     u.flame.visible = boosting;
-    u.flame.scale.z = 0.8 + Math.random() * 0.5;
+    u.flame.scale.z = 1.4 + Math.random() * 0.9;
     for (const w of u.wheels) w.rotation.x += (v * dt) / w.userData.radius;
     u.shadow.position.y = 0.07 - h;
-    u.body.rotation.x = h > 0 ? -0.12 : 0;
+    u.shadow.visible = !fall;
+    if (fall) {
+      const turned = (3 - fall) * 5;
+      u.body.rotation.set(turned, turned * 0.6, turned * 0.8);
+    } else u.body.rotation.set(h > 0 ? -0.12 : 0, 0, 0);
     i++;
   }
 
   const mine = cars.get(myId)?.show;
-  const boosting = !!mine && racing && (mine.pad > 0 || mine.v > 38);
+  const boosting = !!mine && racing && !mine.fall && (mine.pad > 0 || mine.v > 39);
   if (mine) {
-    view.chase(mine.s, mine.x, boosting, dt);
+    view.chase(mine.s, mine.fall ? 0 : mine.x, boosting, dt);
     drawHud();
   } else {
     // Menu or waiting: fly slowly round the track (or follow the leader).
@@ -490,7 +510,9 @@ function frame(now) {
     view.chase(leader ? leader.s : idle, 0, false, dt);
   }
   if (room && !$('hud').hidden) drawMap();
-  $('speedlines').style.opacity = boosting ? 0.7 : 0;
+  $('speedlines').style.opacity = boosting ? 1 : 0;
+  $('speedlines').style.transform = boosting ? `rotate(${Math.random() * 7}deg) scale(1.5)` : '';
+  $('boostglow').style.opacity = boosting ? 1 : 0;
   setEngine(mine ? mine.v : 0, boosting, !!mine && $('results').hidden);
   view.render(dt);
   requestAnimationFrame(frame);

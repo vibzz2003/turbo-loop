@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server/index.js';
-import { createBot } from '../tools/bot.js';
-import { TRACKS, HALF_WIDTH, frameAt, inLoop } from '../public/shared/track.js';
-import { createCar, stepCar, raceDistance, TICK } from '../public/shared/physics.js';
+import { createBot, drive } from '../tools/bot.js';
+import { TRACKS, HALF_WIDTH, frameAt, inLoop, openSide } from '../public/shared/track.js';
+import { createCar, stepCar, raceDistance, TICK, LEFT, RIGHT } from '../public/shared/physics.js';
 
 for (const track of TRACKS) {
   test(`${track.name}: closed, never runs into itself, features avoid loops`, () => {
@@ -22,18 +22,42 @@ for (const track of TRACKS) {
     assert.equal(frameAt(track, 0).p.length, 3);
   });
 
-  test(`${track.name}: a lone car stays on track and finishes in a sensible time`, () => {
+  test(`${track.name}: a careful driver finishes in a sensible time`, () => {
     const car = createCar(0);
     let ticks = 0;
     const seen = new Set();
     while (car.s < raceDistance(track) && ticks < 60 * 600) {
-      stepCar(track, car, 0).forEach((e) => seen.add(e));
-      assert.ok(Math.abs(car.x) <= HALF_WIDTH);
+      stepCar(track, car, drive(track, car)).forEach((e) => seen.add(e));
+      if (!car.fall) assert.ok(Math.abs(car.x) <= HALF_WIDTH);
       ticks++;
     }
     const seconds = ticks * TICK;
     assert.ok(seconds > 60 && seconds < 200, `race took ${seconds}s`);
     assert.ok(seen.has('jump') && seen.has('land'));
+    assert.ok(!seen.has('fall'), 'careful driving never leaves the track');
+  });
+
+  test(`${track.name}: flat out into a sharp bend flies off and is put back after 3 s`, () => {
+    const bend = track.samples.find((a) => openSide(a.curve) && a.s > 20);
+    const side = openSide(bend.curve);
+    const car = { ...createCar(0), s: bend.s, x: side * 5.5, v: 60 };
+    let events = [];
+    for (let i = 0; i < 30 && !car.fall; i++) events = stepCar(track, car, side > 0 ? RIGHT : LEFT);
+    assert.deepEqual(events, ['fall']);
+    let ticks = 0;
+    while (car.fall) { stepCar(track, car, 0); ticks++; }
+    assert.ok(Math.abs(ticks * TICK - 3) < 0.1);
+    assert.deepEqual([car.x, car.h, car.v], [0, 0, 0]);
+  });
+
+  test(`${track.name}: a cone stops the car until it steers round`, () => {
+    const cone = track.cones[0];
+    const car = { ...createCar(0), s: cone.s - 10, x: cone.x, v: 34 };
+    for (let i = 0; i < 60; i++) stepCar(track, car, 0);
+    assert.ok(car.s < cone.s && car.v < 1, `passed the cone: ${car.s - cone.s}, v ${car.v}`);
+    const away = cone.x > 0 ? LEFT : RIGHT;
+    for (let i = 0; i < 90; i++) stepCar(track, car, i < 25 ? away : 0);
+    assert.ok(car.s > cone.s, 'got round it');
   });
 }
 

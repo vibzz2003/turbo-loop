@@ -183,6 +183,11 @@ function indexAt(track, s) {
   return lo;
 }
 
+// Bends this tight have no outer rail: too fast and you fly off.
+export const SHARP = 0.016;
+// Which side (-1 or 1) is open at this point, or 0 where both rails stand.
+export const openSide = (curve) => (Math.abs(curve) > SHARP ? -Math.sign(curve) : 0);
+
 export function curveAt(track, s) { return track.samples[indexAt(track, wrap(track, s))].curve; }
 export function inLoop(track, s) { const w = wrap(track, s); return track.loops.some(([a, b]) => w >= a && w <= b); }
 

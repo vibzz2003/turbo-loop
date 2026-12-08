@@ -239,7 +239,7 @@ function design(i) {
       .map((k) => [k, merge(d[k])]);
     built.set(i, {
       meshes, wheels: d.wheels, number: d.number && { ...d.number, material: roundel(d.number.text) },
-      paint: std(CARS[i].paint, 0.65, 0.24),
+      paint: new THREE.MeshPhysicalMaterial({ color: CARS[i].paint, metalness: 0.6, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.06 }),
       accent: std(CARS[i].accent, 0.4, 0.3, { emissive: CARS[i].accent, emissiveIntensity: 0.25 }),
     });
   }
@@ -248,6 +248,7 @@ function design(i) {
 
 const flameGeo = new THREE.ConeGeometry(0.28, 1.8, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.9);
 const flameMat = new THREE.MeshBasicMaterial({ color: '#ff9a1f', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+const coreMat = new THREE.MeshBasicMaterial({ color: '#aee6ff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
 const blobGeo = new THREE.CircleGeometry(1.9, 16).rotateX(-Math.PI / 2);
 const blobMat = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.35, depthWrite: false });
 const decalGeo = new THREE.PlaneGeometry(0.62, 0.62);
@@ -277,11 +278,30 @@ export function makeCar(model, name, nameColor = '#fff') {
       body.add(m);
     }
   }
+  // Arches over the wheels, wing mirrors and exhaust tips.
+  const trim = [];
+  for (const [x, radius, z, width] of d.wheels) {
+    for (const dir of [-1, 1]) {
+      trim.push(new THREE.TorusGeometry(radius * 1.13, 0.07, 6, 14, Math.PI).scale(1, 1, 3).rotateY(Math.PI / 2)
+        .translate(dir * (x - width * 0.35), radius, z));
+    }
+  }
+  const [, frontR, frontZ] = d.wheels[0];
+  for (const dir of [-1, 1]) {
+    trim.push(box(0.34, 0.07, 0.07, dir * 0.98, frontR + 0.9, frontZ - 0.95), box(0.12, 0.22, 0.3, dir * 1.18, frontR + 0.95, frontZ - 0.95));
+    trim.push(tube(0.11, 0.45, dir * 0.45, 0.62, -2));
+  }
+  body.add(new THREE.Mesh(merge(trim), shared.black));
+  body.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+
   const flame = new THREE.Group();
   for (const x of [-0.45, 0.45]) {
     const f = new THREE.Mesh(flameGeo, flameMat);
-    f.position.set(x, 0.7, -2);
-    flame.add(f);
+    const core = new THREE.Mesh(flameGeo, coreMat);
+    f.position.set(x, 0.65, -2.2);
+    core.position.copy(f.position);
+    core.scale.set(0.5, 0.5, 0.7);
+    flame.add(f, core);
   }
   body.add(flame);
   const shadow = new THREE.Mesh(blobGeo, blobMat);

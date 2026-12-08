@@ -1,7 +1,11 @@
 // The toy set: glossy orange track inside a large themed room. Scenery uses
 // instancing and cheap materials so it stays smooth on phones.
 import * as THREE from 'three';
-import { HALF_WIDTH, frameAt } from './shared/track.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { HALF_WIDTH, frameAt, openSide } from './shared/track.js';
 import { applyEnvironment } from './cars.js';
 
 export const PLAYER_COLORS = ['#ff4b55', '#4d8dff', '#3fe070', '#ffd400', '#c07bff', '#2fe6f5'];
@@ -42,18 +46,32 @@ function canvasTexture(w, h, draw, repeat) {
   return tex;
 }
 
+const indexOf = (track, s) => {
+  let i = 0;
+  while (i < track.samples.length - 1 && track.samples[i + 1].s <= s) i++;
+  return i;
+};
+
+const kerbTexture = () => canvasTexture(16, 64, (g) => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 16, 64);
+  g.fillStyle = '#d4101c'; g.fillRect(0, 0, 16, 32);
+}, [1, 9]);
+
 // A strip running the whole track, with a cross-section of [x, height] points.
-function ribbon(track, profile, material) {
+function ribbon(track, profile, material, skip) {
   const samples = track.samples;
   const n = samples.length;
   const k = profile.length;
-  const pos = [], index = [];
+  const pos = [], uv = [], index = [];
   for (let i = 0; i <= n; i++) {
     const a = samples[i % n];
-    for (const [x, y] of profile) {
+    const along = i === n ? track.length : a.s;
+    for (let j = 0; j < k; j++) {
+      const [x, y] = profile[j];
+      uv.push(j / (k - 1), along / 36);
       for (let c = 0; c < 3; c++) pos.push(a.p[c] + a.r[c] * x + a.u[c] * y);
     }
-    if (i < n) {
+    if (i < n && !skip?.(i)) {
       for (let j = 0; j < k - 1; j++) {
         const v = i * k + j;
         index.push(v, v + k, v + 1, v + 1, v + k, v + k + 1);
@@ -62,6 +80,7 @@ function ribbon(track, profile, material) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(index);
   geo.computeVertexNormals();
   return new THREE.Mesh(geo, material);
@@ -88,24 +107,82 @@ function instances(parent, geo, material, items) {
   parent.add(im);
 }
 
+// Moulded plastic road: lane grooves, grain, tyre marks and a joint seam.
+function roadTexture() {
+  return canvasTexture(256, 512, (g) => {
+    let seed = 5;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    g.fillStyle = '#e85600'; g.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 5000; i++) {
+      g.fillStyle = rnd() > 0.5 ? 'rgba(255,190,120,0.12)' : 'rgba(110,35,0,0.12)';
+      g.fillRect(rnd() * 256, rnd() * 512, 1.5, 2 + rnd() * 5);
+    }
+    for (const lane of [64, 128, 192]) {
+      for (let i = 0; i < 14; i++) {
+        g.fillStyle = `rgba(40,15,5,${0.03 + rnd() * 0.07})`;
+        g.fillRect(lane - 24 + rnd() * 44, rnd() * 512, 3 + rnd() * 4, 60 + rnd() * 200);
+      }
+    }
+    for (const x of [86, 170]) {
+      g.fillStyle = '#a83a00'; g.fillRect(x - 2, 0, 3, 512);
+      g.fillStyle = '#ff9a4a'; g.fillRect(x + 1, 0, 2, 512);
+    }
+    g.fillStyle = '#ffd9b0'; g.fillRect(8, 0, 4, 512); g.fillRect(244, 0, 4, 512);
+    g.fillStyle = '#8f3000'; g.fillRect(0, 0, 256, 4);
+    g.fillStyle = '#ff9a4a'; g.fillRect(0, 4, 256, 2);
+  }, [1, 1]);
+}
+
 function buildTrack(group, track, theme) {
   const W = HALF_WIDTH;
   const plastic = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0, envMapIntensity: 0.4, side: THREE.DoubleSide });
   const on = (s, x, h, extra) => ({ at: (d) => place(track, d, s, x, h), ...extra });
 
-  group.add(ribbon(track, [[-W, 0], [W, 0]], plastic('#e65300')));
+  const road = ribbon(track, [[-W, 0], [W, 0]], plastic('#ffffff'));
+  road.material.map = roadTexture();
+  road.receiveShadow = true;
+  group.add(road);
+  const n = track.samples.length;
+  // The outer rail is missing on sharp bends; a striped kerb marks the drop.
+  const open = (side) => (i) => openSide(track.samples[i].curve) === side;
   const rail = plastic('#b83600');
   for (const side of [-1, 1]) {
-    group.add(ribbon(track, [[side * W, 0], [side * (W + 0.15), 1], [side * (W + 0.85), 1], [side * (W + 0.7), -0.6], [side * (W - 1), -0.6]], rail));
-    group.add(ribbon(track, [[side * 2.3, 0.03], [side * 2.42, 0.03]], basic('#ffb06a', { side: THREE.DoubleSide })));
+    group.add(ribbon(track, [[side * W, 0], [side * (W + 0.15), 1], [side * (W + 0.85), 1], [side * (W + 0.7), -0.6], [side * (W - 1), -0.6]], rail, open(side)));
+    group.add(ribbon(track, [[side * (W - 0.9), 0.04], [side * W, 0.04], [side * W, -0.6]],
+      basic('#ffffff', { map: kerbTexture(), side: THREE.DoubleSide }), (i) => !open(side)(i)));
   }
 
   // Lit dashes along both rails.
   const dashes = [], joints = [];
   for (let s = 0; s < track.length - 3; s += 5) {
-    for (const side of [-1, 1]) dashes.push(on(s, side * (W + 0.5), 1.04, { s: [0.45, 0.1, 2.2] }));
+    for (const side of [-1, 1]) if (openSide(track.samples[Math.min(n - 1, indexOf(track, s))].curve) !== side) dashes.push(on(s, side * (W + 0.5), 1.04, { s: [0.45, 0.1, 2.2] }));
   }
   instances(group, box, basic('#fff2dc'), dashes);
+
+  // Warning arrows ahead of every open bend.
+  const signs = [];
+  let previous = 0;
+  for (const a of track.samples) {
+    const side = openSide(a.curve);
+    if (side && side !== previous && !signs.some((q) => Math.abs(q.s - a.s) < 40)) signs.push({ s: a.s, side });
+    previous = side;
+  }
+  const arrow = (dir) => canvasTexture(128, 64, (g) => {
+    g.fillStyle = '#ffd400'; g.fillRect(0, 0, 128, 64);
+    g.fillStyle = '#14100a';
+    for (let i = 0; i < 3; i++) {
+      const x = 22 + i * 34;
+      g.beginPath();
+      g.moveTo(x - 10 * dir, 8); g.lineTo(x + 14 * dir, 32); g.lineTo(x - 10 * dir, 56);
+      g.lineTo(x + 2 * dir, 32);
+      g.fill();
+    }
+  });
+  for (const dir of [-1, 1]) {
+    // Signs face oncoming cars, so screen-right is track side +1.
+    instances(group, new THREE.PlaneGeometry(6, 3).rotateY(Math.PI), basic('#fff', { map: arrow(dir), side: THREE.DoubleSide }),
+      signs.filter((q) => q.side === -dir).map((q) => on(q.s - 14, q.side * (W + 2.5), 3.2)));
+  }
   for (let s = 18; s < track.length; s += 36) joints.push(on(s, 0, -0.35, { s: [W * 2 + 2.2, 0.6, 2.4] }));
   instances(group, box, plastic('#1553d6'), joints);
 
@@ -345,6 +422,18 @@ function buildRoom(group, track, name, theme) {
     scatter(10, 7, blockPile);
   }
 
+  const soft = canvasTexture(64, 64, (g) => {
+    const r = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  });
+  const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const spotMaterial = (extra) => basic('#fff', { map: soft, transparent: true, depthWrite: false, ...extra });
+  instances(group, flat, spotMaterial({ opacity: 0.55 }),
+    taken.map(([x, z, r]) => ({ p: [x, Y + 0.1, z], s: [r * 3, 1, r * 3], color: '#000000' })));
+  instances(group, flat, spotMaterial({ opacity: 0.3, blending: THREE.AdditiveBlending }),
+    neon.map((q) => ({ p: [q.p[0], Y + 0.2, q.p[2]], s: [34, 1, 34], color: q.color })));
+
   instances(group, new THREE.TorusGeometry(0.7, 0.32, 8, 18).rotateX(Math.PI / 2), lambert('#17181c'), tyres);
   instances(group, box, lambert('#fff'), cartons);
   instances(group, box, lambert('#6e4f2c'), tape);
@@ -368,12 +457,29 @@ export function createScene(canvas) {
   scene.fog = new THREE.Fog('#000', 140, 520);
   applyEnvironment(renderer, scene, 0.55);
   const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 900);
-  const hemi = new THREE.HemisphereLight('#fff', '#000', 1.5);
-  const sun = new THREE.DirectionalLight('#fff1dc', 1.3);
+  const hemi = new THREE.HemisphereLight('#fff', '#000', 1.2);
+  const sun = new THREE.DirectionalLight('#fff1dc', 1.8);
   sun.position.set(0.4, 1, 0.3);
   const rim = new THREE.DirectionalLight('#3d7bff', 1.1);
   rim.position.set(-1, 0.3, -0.6);
-  scene.add(hemi, sun, rim);
+  scene.add(hemi, sun, rim, sun.target);
+
+  // Real shadows under the cars near the camera only, which keeps them cheap.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 90 });
+  sun.shadow.bias = -0.002;
+
+  // Glow around lights and flames, on computers only (too heavy for phones).
+  let composer = null;
+  if (!matchMedia('(pointer: coarse)').matches) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0.5, 0.85));
+    composer.addPass(new OutputPass());
+  }
 
   let track = null;
   let world = null;
@@ -404,6 +510,8 @@ export function createScene(canvas) {
   const resize = () => {
     renderer.setPixelRatio(ratio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    composer?.setPixelRatio(ratio);
+    composer?.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
   };
@@ -420,6 +528,8 @@ export function createScene(canvas) {
     if (frames < 120) return;
     if (before !== null && slow > before.slow * 0.6) {
       ratio = before.ratio; locked = true; resize();
+    } else if (slow > 60 && composer) {
+      composer = null; // drop the glow before dropping sharpness
     } else if (slow > 60 && ratio > 0.75) {
       before = { slow, ratio };
       ratio = Math.max(0.75, ratio - 0.35); resize();
@@ -428,17 +538,24 @@ export function createScene(canvas) {
   };
 
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3();
+  let kick = 0; // 0..1, eases in while boosting
   function chase(s, x, boosting, dt) {
-    const back = frameAt(track, s - 11), ahead = frameAt(track, s + 8), here = frameAt(track, s);
-    eye.copy(V(back.p)).addScaledVector(V(back.r), x * 0.8).addScaledVector(V(back.u), 5.5);
-    look.copy(V(ahead.p)).addScaledVector(V(ahead.r), x * 0.8).addScaledVector(V(ahead.u), 0.4);
+    kick += ((boosting ? 1 : 0) - kick) * Math.min(1, dt * (boosting ? 7 : 3));
+    const cx = Math.max(-HALF_WIDTH, Math.min(HALF_WIDTH, x)) * 0.8;
+    // Boost: the car surges away from a low, shaking, wide-angle camera.
+    const back = frameAt(track, s - 11 - kick * 1.5), ahead = frameAt(track, s + 8), here = frameAt(track, s);
+    eye.copy(V(back.p)).addScaledVector(V(back.r), cx).addScaledVector(V(back.u), 5.5 - kick * 1.4);
+    look.copy(V(ahead.p)).addScaledVector(V(ahead.r), cx).addScaledVector(V(ahead.u), 0.4);
+    const shake = () => (Math.random() - 0.5) * kick * 0.22;
+    eye.x += shake(); eye.y += shake(); eye.z += shake();
     up.copy(V(here.u));
     camera.position.copy(eye);
     camera.up.copy(up);
     camera.lookAt(look);
-    const fov = (boosting ? 80 : 65) + (camera.aspect < 1 ? 15 : 0);
-    camera.fov += (fov - camera.fov) * Math.min(1, dt * 6);
+    camera.fov = 65 + kick * 30 + (camera.aspect < 1 ? 15 : 0);
     camera.updateProjectionMatrix();
+    sun.target.position.copy(V(here.p));
+    sun.position.copy(sun.target.position).add(new THREE.Vector3(14, 36, 10));
   }
 
   return {
@@ -446,7 +563,10 @@ export function createScene(canvas) {
     chase,
     add: (o) => scene.add(o),
     remove: (o) => scene.remove(o),
-    render: (dt) => { tune(dt); renderer.render(scene, camera); },
+    render: (dt) => {
+      tune(dt);
+      if (composer) composer.render(dt); else renderer.render(scene, camera);
+    },
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }),
   };
 }

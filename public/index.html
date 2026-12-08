@@ -11,6 +11,7 @@
 <body>
   <canvas id="view"></canvas>
   <div id="speedlines"></div>
+  <div id="boostglow"></div>
 
   <section id="menu" class="panel">
     <h1>TURBO<span>LOOP</span></h1>
@@ -39,7 +40,7 @@
     <button id="start">Start race</button>
     <p id="lobbyinfo" class="sub"></p>
     <button class="leave link">Leave room</button>
-    <p class="help">Keys: ← → or A D steer · ↓ or S brake · Space or ↑ boost</p>
+    <p class="help">Keys: ← → or A D steer · ↓ or S brake · Space or ↑ boost<br>Brake before the yellow arrows: those bends have no rail.</p>
   </section>
 
   <section id="results" class="panel" hidden>
@@ -74,9 +75,11 @@
   </div>
 
   <div id="big"></div>
+  <div id="warning"></div>
   <div id="corner">
     <span id="ping"></span>
-    <button id="mute" title="Sound on/off">🔊</button>
+    <button id="music" title="Music on/off">🎵</button>
+    <button id="mute" title="All sound on/off">🔊</button>
   </div>
 
   <script type="module" src="main.js"></script>

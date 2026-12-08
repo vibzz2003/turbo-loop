@@ -87,13 +87,14 @@ export function attachGame(wss, { countdown = 3 } = {}) {
       cars: room.players.filter((p) => p.car).map((p) => {
         const c = p.car;
         return [p.id, round(c.s), round(c.x), round(c.h), round(c.vy), round(c.v),
-          round(c.meter), round(c.pad), round(c.stun), p.ack, p.finish === null ? 0 : round(p.finish)];
+          round(c.meter), round(c.pad), round(c.stun), p.ack, p.finish === null ? 0 : round(p.finish),
+          round(c.fall), c.side];
       }),
     });
   }
 
   function advance(room, p, input) {
-    const others = room.players.filter((o) => o !== p && o.car && o.finish === null).map((o) => o.car);
+    const others = room.players.filter((o) => o !== p && o.car && o.finish === null && !o.car.fall).map((o) => o.car);
     stepCar(room.track, p.car, input, p.finish === null ? others : []);
     if (p.finish === null && p.car.s >= raceDistance(room.track)) {
       p.finish = room.time;
