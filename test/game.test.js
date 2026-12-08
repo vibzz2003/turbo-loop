@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../server/index.js';
 import { createBot, drive } from '../tools/bot.js';
-import { TRACKS, HALF_WIDTH, frameAt, inLoop, openSide } from '../public/shared/track.js';
-import { createCar, stepCar, raceDistance, TICK, LEFT, RIGHT } from '../public/shared/physics.js';
+import { TRACKS, HALF_WIDTH, frameAt, inLoop, HAZARDS, hazardX } from '../public/shared/track.js';
+import { createCar, stepCar, raceDistance, TICK, LEFT, RIGHT, CRUISE } from '../public/shared/physics.js';
 
 for (const track of TRACKS) {
   test(`${track.name}: closed, never runs into itself, features avoid loops`, () => {
@@ -19,7 +19,19 @@ for (const track of TRACKS) {
     for (const f of [...track.pads, ...track.ramps, ...track.hazards]) {
       assert.ok(!inLoop(track, f.s) && f.s < track.length, `bad feature at ${f.s}`);
     }
-    assert.ok(track.length > 1800, `only ${track.length} long`);
+    assert.ok(track.length > 2400, `only ${track.length} long`);
+    // Nothing else may pass through a tunnel's tube.
+    assert.ok(track.tunnels.length > 0);
+    for (const [ta, tb] of track.tunnels) {
+      for (const p of a.filter((q) => q.s >= ta && q.s <= tb)) {
+        for (const q of a) {
+          const along = Math.min(Math.abs(q.s - p.s), track.length - Math.abs(q.s - p.s));
+          if (along < 60) continue;
+          const flat = Math.hypot(q.p[0] - p.p[0], q.p[2] - p.p[2]), up = q.p[1] - p.p[1];
+          assert.ok(flat > HALF_WIDTH * 2 + 6 || up > 16 || up < -6, `tunnel at ${p.s.toFixed()} hits ${q.s.toFixed()}`);
+        }
+      }
+    }
     track.hazards.slice(1).forEach((o, i) => assert.ok(o.s - track.hazards[i].s > 12, `hazards bunched at ${o.s}`));
     assert.equal(frameAt(track, 0).p.length, 3);
   });
@@ -34,15 +46,15 @@ for (const track of TRACKS) {
       ticks++;
     }
     const seconds = ticks * TICK;
-    assert.ok(seconds > 60 && seconds < 240, `race took ${seconds}s`);
+    assert.ok(seconds > 60 && seconds < 300, `race took ${seconds}s`);
     assert.ok(seen.has('jump') && seen.has('land'));
     assert.ok(!seen.has('fall'), 'careful driving never leaves the track');
   });
 
   test(`${track.name}: flat out into a sharp bend flies off and is put back after 3 s`, () => {
-    const bend = track.samples.find((a) => openSide(a.curve) && a.s > 20);
-    const side = openSide(bend.curve);
-    const car = { ...createCar(0), s: bend.s, x: side * 7.5, v: 60 };
+    const bend = track.samples.find((a) => a.open && a.s > 20);
+    const side = bend.open;
+    const car = { ...createCar(0), s: bend.s, x: side * 7.5, v: 70 };
     let events = [];
     for (let i = 0; i < 30 && !car.fall; i++) events = stepCar(track, car, side > 0 ? RIGHT : LEFT);
     assert.deepEqual(events, ['fall']);
@@ -54,7 +66,7 @@ for (const track of TRACKS) {
 
   test(`${track.name}: a cone stops the car until it steers round`, () => {
     const cone = track.hazards.find((o) => o.type === 'cone');
-    const car = { ...createCar(0), s: cone.s - 10, x: cone.x, v: 34 };
+    const car = { ...createCar(0), s: cone.s - 10, x: cone.x, v: CRUISE };
     for (let i = 0; i < 60; i++) stepCar(track, car, 0);
     assert.ok(car.s < cone.s && car.v < 1, `passed the cone: ${car.s - cone.s}, v ${car.v}`);
     const away = cone.x > 0 ? LEFT : RIGHT;
@@ -64,10 +76,22 @@ for (const track of TRACKS) {
 
   test(`${track.name}: oil makes the car skid`, () => {
     const oil = track.hazards.find((o) => o.type === 'oil');
-    const car = { ...createCar(0), s: oil.s - 10, x: oil.x, v: 34 };
+    const car = { ...createCar(0), s: oil.s - 10, x: oil.x, v: CRUISE };
     const seen = [];
     for (let i = 0; i < 30; i++) seen.push(...stepCar(track, car, 0));
     assert.ok(seen.includes('skid') && car.slick > 0);
+  });
+
+  test(`${track.name}: a gate stops you unless you drive through its opening`, () => {
+    const gate = track.hazards.find((o) => o.type === 'gate');
+    const { half } = HAZARDS.gate;
+    const open = hazardX(gate, 1);
+    const wall = { ...createCar(0), s: gate.s - 2.8, v: CRUISE, x: open + (open > 0 ? -half - 2 : half + 2) };
+    stepCar(track, wall, 0);
+    assert.ok(wall.v === 0 && wall.s < gate.s, 'the wall stops the car');
+    const through = { ...createCar(0), s: gate.s - 2.8, v: CRUISE, x: open };
+    for (let i = 0; i < 5; i++) stepCar(track, through, 0);
+    assert.ok(through.s > gate.s, 'the opening lets it through');
   });
 }
 

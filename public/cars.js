@@ -12,6 +12,8 @@ export const CARS = [
   { name: 'Mud Titan', tag: 'Monster truck', paint: '#ff7a00', accent: '#222222', card: '#d9620a' },
   { name: 'Comet GP', tag: 'Open-wheel racer', paint: '#d7141e', accent: '#ffffff', card: '#0f8f9c' },
   { name: 'Doom Warden', tag: 'Doomsday war rig', paint: '#4a524e', accent: '#39ff6a', card: '#1f6b2c' },
+  { name: 'Sand Viper', tag: 'Dune buggy', paint: '#e8b020', accent: '#1a1a1a', card: '#b8860b' },
+  { name: 'Mach Arrow', tag: 'Jet dragster', paint: '#e9eef2', accent: '#1e90ff', card: '#3a4b8c' },
 ];
 
 export function applyEnvironment(renderer, scene, intensity) {
@@ -194,6 +196,38 @@ const DESIGNS = [
     head: [box(0.4, 0.1, 0.1, -0.6, 1.3, 1.72), box(0.4, 0.1, 0.1, 0.6, 1.3, 1.72)],
     tail: [box(1.6, 0.12, 0.06, 0, 1.25, -2.02)],
     wheels: [[1.2, 0.68, 1.3, 0.55], [1.22, 0.78, -1.3, 0.7]],
+  }),
+  // Sand Viper: dune buggy with a tube roll cage and a roof light bar.
+  () => ({
+    paint: [side([[-1.6, 0.8], [1.7, 0.75], [1.95, 1.0], [0.9, 1.3], [-1.2, 1.35], [-1.7, 1.1]], 1.5)],
+    chrome: [
+      ...[-0.6, 0.55].flatMap((z) => [-1, 1].map((d) => tube(0.08, 1.2, d * 0.72, 1.9, z, 'y'))),
+      tube(0.08, 1.3, -0.72, 2.48, -0.03), tube(0.08, 1.3, 0.72, 2.48, -0.03),
+      tube(0.08, 1.5, 0, 2.48, -0.6, 'x'), tube(0.08, 1.5, 0, 2.48, 0.55, 'x'),
+      tube(0.07, 1.4, -0.72, 1.9, 1.15, 'z'), tube(0.07, 1.4, 0.72, 1.9, 1.15, 'z'),
+      box(1.5, 0.16, 0.16, 0, 2.6, 0.55),
+    ],
+    black: [box(1.6, 0.2, 3.6, 0, 0.62, 0), box(0.9, 0.7, 0.8, 0, 1.4, -0.15), box(1.1, 0.6, 0.9, 0, 1.25, -1.45)],
+    accent: [box(1.53, 0.1, 3.1, 0, 1.08, 0.1)],
+    head: [-0.5, -0.17, 0.17, 0.5].map((x) => ball(0.14, x, 2.62, 0.68)),
+    tail: [box(0.2, 0.1, 0.06, -0.55, 1.15, -1.74), box(0.2, 0.1, 0.06, 0.55, 1.15, -1.74)],
+    wheels: [[1.15, 0.55, 1.4, 0.45], [1.2, 0.75, -1.3, 0.7]],
+    number: { text: '9', x: 0.77, y: 1.02, z: 0.15 },
+  }),
+  // Mach Arrow: needle-nosed jet dragster with a tall tail fin.
+  () => ({
+    paint: [
+      side([[-2.3, 0.55], [2.6, 0.5], [2.6, 0.62], [0.4, 1.02], [-1.6, 1.12], [-2.3, 1.0]], 1.3),
+      side([[-2.3, 1.0], [-1.3, 1.08], [-2.05, 2.35], [-2.45, 2.35]], 0.18, 0.05),
+    ],
+    glass: [ball(0.45, 0, 1.12, 0.15, 0.9, 0.62, 2)],
+    chrome: [tube(0.3, 1.3, -0.82, 0.85, -0.6), tube(0.3, 1.3, 0.82, 0.85, -0.6), tube(0.38, 0.5, 0, 0.82, -2.45)],
+    black: [box(1.4, 0.15, 4.4, 0, 0.45, 0.1), box(3.1, 0.08, 0.9, 0, 0.66, -1.6), box(2.2, 0.06, 0.5, 0, 0.5, 2.3)],
+    accent: [box(1.33, 0.06, 4.1, 0, 0.9, 0.2), tube(0.3, 0.06, 0, 0.82, -2.72)],
+    head: [box(0.6, 0.06, 0.08, 0, 0.6, 2.62)],
+    tail: [box(0.9, 0.08, 0.06, 0, 1.0, -2.31)],
+    wheels: [[1.05, 0.45, 1.6, 0.3], [1.15, 0.55, -1.4, 0.45]],
+    number: { text: '0', x: 0.66, y: 0.8, z: 0.75 },
   }),
 ];
 

@@ -16,14 +16,16 @@ All art, sounds and names are original.
 - 3-2-1 countdown, 2 laps of a long, wide track (2–3 minutes).
 - Track: curves, lane choice, boost pads, jump ramps, loops, a few obstacles.
 - Boost meter, filled by boost pads and clean jumps. Slipstream behind another car.
-- Bumping slows you a little. Cones, barriers and sliding crushers are solid: you stop and steer round. Oil makes you skid.
+- Bumping slows you a little. Cones, barriers, chicanes, sliding crushers and gates (pass through the moving gap) are solid: you stop and steer round. Oil makes you skid.
 - Sharp bends (yellow arrows) have no outer rail: too fast and you fly off, back after 3 s.
 - Original theme music, with its own on/off button. No weapons.
 - Finish screen with winner and standings, **Rematch** button (same room).
-- 7 cars of our own design, picked from collector-style cards; same performance.
-- 4 tracks, picked by the host from cards: Garage Grand Prix, Crossover Eight, Loop Frenzy,
-  Doomsday Citadel (its own war rig, Doom Warden).
-- Each track sits in its own room: night garage, bedroom, neon arcade, ruined doomsday world.
+- 9 cars of our own design, picked from collector-style cards; same performance.
+- 6 tracks, picked by the host from cards: Garage Grand Prix, Crossover Eight, Loop Frenzy,
+  Doomsday Citadel (its own war rig, Doom Warden), Sky Canyon, Frost Peak. Every track has a tunnel.
+- Doomsday Citadel: tunnel entrance is an original iron-masked villain's face; statues of original
+  heroes and their relics stand beside the track (no Marvel characters, names or likenesses).
+- Each track sits in its own room: night garage, bedroom, neon arcade, ruined doomsday world, desert canyon, snowy peak.
 - Sounds made in code (Web Audio): engine, boost, jump, bump, countdown, win. Mute button.
 
 ## Taken from good racing games

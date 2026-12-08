@@ -3,19 +3,20 @@
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { LEFT, RIGHT, BRAKE, BOOST, TICK } from '../public/shared/physics.js';
-import { getTrack, wrap, curveAt, openSide, HAZARDS, hazardX } from '../public/shared/track.js';
+import { getTrack, wrap, openAt, HAZARDS, hazardX } from '../public/shared/track.js';
 
 export function drive(track, car) {
-  const bend = [0, 10, 20, 30].map((d) => openSide(curveAt(track, car.s + d))).find(Boolean) || 0;
+  const bend = [0, 10, 20, 30].map((d) => openAt(track, car.s + d)).find(Boolean) || 0;
   let aim = bend * -3; // stay away from the open side
-  const slow = bend && (car.x * bend > 1 || (car.v || 0) > 36) ? BRAKE : 0;
+  const slow = bend && (car.x * bend > 1 || (car.v || 0) > 30) ? BRAKE : 0;
   const next = track.hazards.find((o) => wrap(track, o.s - car.s) < 40);
   if (next) {
     const gap = wrap(track, next.s - car.s);
-    const arrive = (car.t || 0) + (gap / Math.max(car.v || 34, 12)) * 60;
+    const arrive = (car.t || 0) + (gap / Math.max(car.v || 48, 12)) * 60;
     const at = hazardX(next, arrive);
     const clear = HAZARDS[next.type].half + 1.2;
-    if (Math.abs(aim - at) < clear || Math.abs(car.x - at) < clear) aim = at > 0 ? at - clear : at + clear;
+    if (HAZARDS[next.type].gate) aim = at;
+    else if (Math.abs(aim - at) < clear || Math.abs(car.x - at) < clear) aim = at > 0 ? at - clear : at + clear;
   }
   const steer = car.x < aim - 0.4 ? RIGHT : car.x > aim + 0.4 ? LEFT : 0;
   return steer | slow | (!bend && !next && car.meter > 0.6 ? BOOST : 0);

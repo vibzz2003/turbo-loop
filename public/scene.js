@@ -5,7 +5,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { HALF_WIDTH, frameAt, openSide, hazardX } from './shared/track.js';
+import { HALF_WIDTH, HAZARDS, frameAt, hazardX, inTunnel } from './shared/track.js';
+import { ironMaskGate, portal, heroStatue, heroKinds, relics, TUNNEL_HALF, TUNNEL_HEIGHT } from './monuments.js';
 import { applyEnvironment } from './cars.js';
 
 export const PLAYER_COLORS = ['#ff4b55', '#4d8dff', '#3fe070', '#ffd400', '#c07bff', '#2fe6f5'];
@@ -14,7 +15,9 @@ const THEMES = {
   garage: { sky: '#0c1334', floor: ['#3a3f52', '#2f3446'], wall: '#1b2450', hemi: ['#9db4ff', '#3a2a22'], glow: ['#2f8cff', '#ff7a1a'] },
   bedroom: { sky: '#34275a', floor: ['#8a5a33', '#7a4d2b'], wall: '#4a3a78', hemi: ['#ffe2c4', '#4a3050'], glow: ['#ffcf6b', '#ff6fae'] },
   arcade: { sky: '#12061f', floor: ['#17102e', '#120c26'], wall: '#1f0f3d', hemi: ['#c7a6ff', '#1a2050'], glow: ['#00f0ff', '#ff2fd0'] },
-  doom: { sky: '#12100d', floor: ['#1c1815', '#140f0d'], wall: '#1d1712', hemi: ['#c8ffb8', '#5a1e0c'], glow: ['#39ff6a', '#ff4a12'], oil: '#1d8f3a', slider: '#3a3f3c' },
+  doom: { sky: '#12100d', floor: ['#1c1815', '#140f0d'], wall: '#1d1712', hemi: ['#c8ffb8', '#5a1e0c'], glow: ['#39ff6a', '#ff4a12'], oil: '#1d8f3a', slider: '#3a3f3c', tunnel: '#2c2824' },
+  canyon: { sky: '#f3b27a', floor: ['#d99c5c', '#c98b4c'], hemi: ['#fff0d8', '#8a4a2a'], glow: ['#ffb347', '#ff6a3d'], oil: '#5a3a1a', tunnel: '#8f4a2c', outdoor: true },
+  frost: { sky: '#a9cdeb', floor: ['#f1f6fc', '#e2ecf6'], hemi: ['#ffffff', '#7d9cbc'], glow: ['#7fe8ff', '#ffffff'], oil: '#bdefff', slider: '#3d6f9e', tunnel: '#7ec1e4', outdoor: true },
 };
 const TOY = ['#e8202a', '#1565ff', '#18b84a', '#ffd400', '#a33cff', '#00c8d7'];
 
@@ -145,7 +148,7 @@ function buildTrack(group, track, theme) {
   group.add(road);
   const n = track.samples.length;
   // The outer rail is missing on sharp bends; a striped kerb marks the drop.
-  const open = (side) => (i) => openSide(track.samples[i].curve) === side;
+  const open = (side) => (i) => track.samples[i].open === side;
   const rail = plastic('#b83600');
   for (const side of [-1, 1]) {
     group.add(ribbon(track, [[side * W, 0], [side * (W + 0.15), 1], [side * (W + 0.85), 1], [side * (W + 0.7), -0.6], [side * (W - 1), -0.6]], rail, open(side)));
@@ -156,7 +159,7 @@ function buildTrack(group, track, theme) {
   // Lit dashes along both rails.
   const dashes = [], joints = [];
   for (let s = 0; s < track.length - 3; s += 5) {
-    for (const side of [-1, 1]) if (openSide(track.samples[Math.min(n - 1, indexOf(track, s))].curve) !== side) dashes.push(on(s, side * (W + 0.5), 1.04, { s: [0.45, 0.1, 2.2] }));
+    for (const side of [-1, 1]) if (track.samples[Math.min(n - 1, indexOf(track, s))].open !== side) dashes.push(on(s, side * (W + 0.5), 1.04, { s: [0.45, 0.1, 2.2] }));
   }
   instances(group, box, basic('#fff2dc'), dashes);
 
@@ -164,7 +167,7 @@ function buildTrack(group, track, theme) {
   const signs = [];
   let previous = 0;
   for (const a of track.samples) {
-    const side = openSide(a.curve);
+    const side = a.open;
     if (side && side !== previous && !signs.some((q) => Math.abs(q.s - a.s) < 40)) signs.push({ s: a.s, side });
     previous = side;
   }
@@ -187,6 +190,46 @@ function buildTrack(group, track, theme) {
   for (let s = 18; s < track.length; s += 36) joints.push(on(s, 0, -0.35, { s: [W * 2 + 2.2, 0.6, 2.4] }));
   instances(group, box, plastic('#1553d6'), joints);
 
+  // Tunnels: an arched tube over the road with lights, and a portal at each end.
+  if (track.tunnels.length) {
+    const O = TUNNEL_HALF, T = TUNNEL_HEIGHT;
+    const tube = ribbon(track, [[-O, -0.6], [-O, T * 0.55], [-(O - 2.5), T * 0.9], [0, T], [O - 2.5, T * 0.9], [O, T * 0.55], [O, -0.6]],
+      new THREE.MeshStandardMaterial({ color: theme.tunnel || '#3a4256', roughness: 0.8, side: THREE.DoubleSide }), (i) => !track.samples[i].tunnel);
+    tube.castShadow = true;
+    group.add(tube);
+    const lamps = [], ribs = [];
+    for (const [a, b] of track.tunnels) {
+      for (let s = a + 3; s < b - 2; s += 6) {
+        lamps.push(on(s, 0, T - 0.25, { s: [1.4, 0.15, 3.2] }));
+        for (const side of [-1, 1]) lamps.push(on(s, side * (O - 0.15), 3.5, { s: [0.15, 0.5, 3] }));
+      }
+      for (let s = a + 6; s < b - 4; s += 12) {
+        for (const side of [-1, 1]) ribs.push(on(s, side * (O - 0.3), T * 0.45, { s: [0.6, T * 0.95, 0.8] }));
+        ribs.push(on(s, 0, T - 0.35, { s: [O * 1.6, 0.6, 0.8] }));
+      }
+      for (const [s, back] of [[a, false], [b, true]]) {
+        const face = track.theme === 'doom' && !back ? ironMaskGate(theme.glow[0]) : portal(theme.tunnel || '#3a4256', theme.glow[0]);
+        place(track, face, back ? s + 1 : s - 1, 0, 0);
+        if (back) face.rotateY(Math.PI);
+        group.add(face);
+      }
+    }
+    instances(group, box, basic(theme.glow[0]), lamps);
+    instances(group, box, lambert('#2a2e33'), ribs);
+    // Outdoor tunnels are cut through rock or ice heaped over the tube.
+    if (theme.outdoor) {
+      const heap = [];
+      for (const [a, b] of track.tunnels) {
+        for (let s = a + 4; s < b; s += 9) {
+          for (const side of [-1, 0, 1]) {
+            heap.push(on(s, side * 9, T + (side ? 1 : 4), { s: [14 + (s % 5), 10 + (s % 7), 12], color: theme.floor[s % 2 ? 0 : 1] }));
+          }
+        }
+      }
+      instances(group, new THREE.DodecahedronGeometry(0.7), lambert(track.theme === 'frost' ? '#e8f4ff' : '#a65a35', { flatShading: true }), heap);
+    }
+  }
+
   // A glowing collar at each end of every loop.
   const collars = [];
   for (const [a, b] of track.loops) {
@@ -202,6 +245,7 @@ function buildTrack(group, track, theme) {
     const f = frameAt(track, s);
     if (f.u[1] < 0.9 || f.p[1] < 3) continue;
     if (track.loops.some(([a, b]) => s > a - 40 && s < b + 40)) continue;
+    if (inTunnel(track, s)) continue;
     if (track.samples.some((a) => a.p[1] < f.p[1] - 4 && Math.hypot(a.p[0] - f.p[0], a.p[2] - f.p[2]) < W + 5)) continue;
     const height = f.p[1] + 1.4;
     for (const side of [-1, 1]) {
@@ -255,7 +299,7 @@ function buildTrack(group, track, theme) {
   wedgeGeo.rotateY(-Math.PI / 2).translate(W - 0.2, 0, -6);
   instances(group, wedgeGeo, plastic('#ffc400'), track.ramps.map((r) => on(r.s, 0, 0)));
 
-  // Hazards: cones, striped barriers, oil slicks and sliding crushers.
+  // Hazards: cones, striped barriers, oil (mud, ice) slicks, crushers and gates.
   const of = (type) => track.hazards.filter((o) => o.type === type);
   const stripes = canvasTexture(128, 32, (g) => {
     g.fillStyle = '#ffd400'; g.fillRect(0, 0, 128, 32);
@@ -278,8 +322,43 @@ function buildTrack(group, track, theme) {
     group.add(mesh);
     return { o, mesh };
   });
+  // Gates: a striped wall across the road with a sliding opening, under an arch.
+  const gateWall = lambert('#ffffff', { map: stripes });
+  const gates = of('gate').map((o) => {
+    const arch = new THREE.Group();
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(box, lambert(theme.slider || '#2b57a8'));
+      post.position.set(side * (W + 1.2), 5.5, 0);
+      post.scale.set(1.2, 11, 1.2);
+      const lamp = new THREE.Mesh(box, basic('#ff3b1f'));
+      lamp.position.set(side * (W + 1.2), 11.4, 0);
+      lamp.scale.setScalar(0.9);
+      arch.add(post, lamp);
+    }
+    const beam = new THREE.Mesh(box, gateWall);
+    beam.position.y = 10.5;
+    beam.scale.set(W * 2 + 3.6, 1, 1);
+    arch.add(beam);
+    place(track, arch, o.s, 0, 0);
+    group.add(arch);
+    const sides = [new THREE.Mesh(box, gateWall), new THREE.Mesh(box, gateWall)];
+    group.add(...sides);
+    return { o, sides };
+  });
+  const placeBlock = (mesh, s, x1, x2) => {
+    const w = Math.max(0.01, x2 - x1);
+    place(track, mesh, s, (x1 + x2) / 2, 1.2);
+    mesh.scale.set(w, 2.4, 1.2);
+    mesh.visible = x2 - x1 > 0.05;
+  };
+  const GH = HAZARDS.gate.half;
   group.userData.update = (t) => {
     for (const { o, mesh } of sliders) place(track, mesh, o.s, hazardX(o, t), 0);
+    for (const { o, sides } of gates) {
+      const at = hazardX(o, t);
+      placeBlock(sides[0], o.s, -W - 0.4, at - GH);
+      placeBlock(sides[1], o.s, at + GH, W + 0.4);
+    }
   };
   group.userData.update(0);
   const cones = of('cone').map((o) => on(o.s, o.x, 0.9));
@@ -301,6 +380,21 @@ function floorTexture(theme, name) {
       }
       return;
     }
+    if (name === 'canyon') {
+      for (let y = 0; y < 256; y += 9) {
+        g.strokeStyle = 'rgba(140,70,30,0.25)'; g.lineWidth = 2;
+        g.beginPath(); g.moveTo(0, y);
+        for (let x = 0; x <= 256; x += 32) g.quadraticCurveTo(x + 16, y + (rnd() * 6 - 3), x + 32, y);
+        g.stroke();
+      }
+    }
+    if (name === 'frost') {
+      for (let i = 0; i < 3000; i++) {
+        g.fillStyle = rnd() > 0.5 ? 'rgba(160,190,220,0.18)' : 'rgba(255,255,255,0.9)';
+        g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 2, 1 + rnd() * 2);
+      }
+      return;
+    }
     if (name === 'doom') {
       for (let i = 0; i < 26; i++) {
         let x = rnd() * 256, y = rnd() * 256;
@@ -315,7 +409,7 @@ function floorTexture(theme, name) {
       g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
       g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 3, 1 + rnd() * 3);
     }
-    if (name === 'doom') return;
+    if (name === 'doom' || name === 'canyon') return;
     g.strokeStyle = name === 'arcade' ? '#5b2bd6' : 'rgba(0,0,0,0.4)';
     g.lineWidth = name === 'arcade' ? 3 : 2;
     g.strokeRect(0, 0, 256, 256);
@@ -324,11 +418,12 @@ function floorTexture(theme, name) {
 
 // The room around the track: floor, walls and oversized household things.
 function buildRoom(group, track, name, theme) {
+  const W = HALF_WIDTH;
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const pick = (list) => list[Math.floor(rnd() * list.length)];
   const xs = track.samples.map((a) => a.p[0]), zs = track.samples.map((a) => a.p[2]);
-  const M = 110;
+  const M = theme.outdoor ? 320 : 110;
   const minX = Math.min(...xs) - M, maxX = Math.max(...xs) + M, minZ = Math.min(...zs) - M, maxZ = Math.max(...zs) + M;
   const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2, sx = maxX - minX, sz = maxZ - minZ;
   const Y = -2;
@@ -338,6 +433,7 @@ function buildRoom(group, track, name, theme) {
   floor.position.set(cx, Y, cz);
   group.add(floor);
 
+  if (!theme.outdoor) {
   const walls = new THREE.Mesh(box, lambert(theme.wall, { side: THREE.BackSide, emissive: theme.wall, emissiveIntensity: 0.35 }));
   walls.position.set(cx, Y + 59, cz);
   walls.scale.set(sx, 119.8, sz);
@@ -360,6 +456,7 @@ function buildRoom(group, track, name, theme) {
   instances(group, box, lambert('#d8d2c4'), frames);
   instances(group, box, basic('#fff'), windows);
   instances(group, box, basic('#fff'), strips);
+  }
 
   // Free spots on the floor, well clear of the track.
   const near = track.samples.filter((_, i) => i % 5 === 0);
@@ -382,10 +479,32 @@ function buildRoom(group, track, name, theme) {
     }
   };
 
+  // Statues of original heroes beside the doomsday track (one has fallen), with relics.
+  if (name === 'doom') {
+    const count = 8;
+    for (let k = 0; k < count; k++) {
+      const a = track.samples[Math.floor(((k + 0.5) / count) * track.samples.length)];
+      if (a.loop) continue;
+      const side = k % 2 ? 1 : -1;
+      const x = a.p[0] + a.r[0] * side * (W + 24), z = a.p[2] + a.r[2] * side * (W + 24);
+      if (track.samples.some((q, i) => i % 3 === 0 && Math.hypot(q.p[0] - x, q.p[2] - z) < W + 14)) continue;
+      const statue = heroStatue(heroKinds[k % heroKinds.length], { glow: theme.glow[0], toppled: k === 5 });
+      statue.position.set(x, Y, z);
+      statue.rotation.y = Math.atan2(-(a.p[0] - x), -(a.p[2] - z));
+      group.add(statue);
+      taken.push([x, z, 14]);
+    }
+    const { shield, hammer } = relics(theme.glow[0]);
+    for (const [item, r] of [[shield, 9], [hammer, 6]]) {
+      const at = spot(r);
+      if (at) { item.position.set(at[0], item.position.y + Y, at[1]); group.add(item); }
+    }
+  }
+
   const tyres = [], cartons = [], tape = [], blocks = [], balls = [], metal = [], lamps = [], neon = [], wood = [], fabric = [], screens = [];
 
   // Scaffold towers with light tubes.
-  scatter(9, 12, (x, z, ry) => {
+  scatter(theme.outdoor ? 0 : 9, 12, (x, z, ry) => {
     const h = 30 + rnd() * 26;
     for (const dx of [-5, 5]) for (const dz of [-5, 5]) metal.push({ p: [x + dx, Y + h / 2, z + dz], s: [0.9, h, 0.9] });
     for (let y = 6; y <= h; y += 8) {
@@ -398,7 +517,7 @@ function buildRoom(group, track, name, theme) {
   });
 
   // Floor lamps with a bright shade.
-  scatter(name === 'doom' ? 0 : 7, 8, (x, z) => {
+  scatter(name === 'doom' || theme.outdoor ? 0 : 7, 8, (x, z) => {
     metal.push({ p: [x, Y + 12, z], s: [1, 24, 1] });
     lamps.push({ p: [x, Y + 26, z], s: [11, 7, 11] });
     neon.push({ p: [x, Y + 22.6, z], s: [6, 0.5, 6], color: '#fff1c0' });
@@ -472,6 +591,39 @@ function buildRoom(group, track, name, theme) {
       balls.push({ p: [x, y, z], s: [k, k, k], color: '#5a2410' });
       neon.push({ p: [x, y + k, z], s: [0.7, k * 1.6, 0.7], color: '#ff6a1a' });
     }
+  } else if (name === 'canyon') {
+    scatter(16, 30, (x, z, ry) => { // mesas: layered flat-topped rock
+      let y = Y, w = 34 + rnd() * 26;
+      for (let i = 0; i < 3 + rnd() * 3; i++) {
+        const h = 8 + rnd() * 8;
+        blocks.push({ p: [x, y + h / 2, z], ry: ry + i * 0.08, s: [w, h, w * 0.7], color: pick(['#b5542e', '#c46a3a', '#a34a29', '#d07a45']) });
+        y += h; w *= 0.88;
+      }
+    });
+    scatter(40, 4, (x, z, ry) => { // cacti
+      const h = 8 + rnd() * 8;
+      wood.push({ p: [x, Y + h / 2, z], s: [1.6, h, 1.6], color: '#2f7a3a' });
+      for (const d of [-1, 1]) if (rnd() > 0.3) {
+        wood.push({ p: [x + d * 1.8, Y + h * 0.55, z], ry, s: [2.2, 1.1, 1.1], color: '#2f7a3a' });
+        wood.push({ p: [x + d * 2.6, Y + h * 0.7, z], ry, s: [1.1, h * 0.35, 1.1], color: '#2f7a3a' });
+      }
+    });
+    scatter(30, 6, (x, z) => { const k = 4 + rnd() * 9; balls.push({ p: [x, Y + k * 0.25, z], s: [k * 1.3, k * 0.7, k], color: pick(['#9a5a3a', '#b8764a']) }); });
+  } else if (name === 'frost') {
+    scatter(70, 6, (x, z) => { // pine trees with snowy tips
+      const h = 14 + rnd() * 14;
+      for (let i = 0; i < 3; i++) {
+        const k = (1 - i * 0.28) * h * 0.45;
+        fabric.push({ p: [x, Y + h * 0.25 + i * h * 0.22, z], s: [k, h * 0.38, k], color: '#1f4d36', cone: true });
+      }
+      fabric.push({ p: [x, Y + h * 0.9, z], s: [h * 0.12, h * 0.14, h * 0.12], color: '#ffffff', cone: true });
+      wood.push({ p: [x, Y + 2, z], s: [1.4, 4, 1.4], color: '#5a3b22' });
+    });
+    scatter(10, 4, (x, z, ry) => { // snowmen
+      [[3.2, 2.8], [2.3, 7.3], [1.6, 10.6]].forEach(([r, y]) => balls.push({ p: [x, Y + y, z], s: [r * 2, r * 2, r * 2], color: '#f7fbff' }));
+      wood.push({ p: [x + Math.sin(ry) * 1.6, Y + 10.6, z + Math.cos(ry) * 1.6], ry, s: [0.4, 0.4, 2], color: '#ff7a1a' });
+    });
+    scatter(24, 5, (x, z, ry) => { const h = 6 + rnd() * 14; neon.push({ p: [x, Y + h / 2, z], ry, s: [2.5, h, 2.5], color: pick(['#9ff0ff', '#c8f6ff']), crystal: true }); });
   } else {
     scatter(26, 8, (x, z, ry) => { // arcade cabinets
       const color = pick(['#3b1d78', '#14407a', '#7a1450']);
@@ -502,10 +654,13 @@ function buildRoom(group, track, name, theme) {
   instances(group, new THREE.SphereGeometry(0.5, 20, 14), lambert('#fff'), balls);
   instances(group, box, lambert('#59627a'), metal);
   instances(group, new THREE.CylinderGeometry(0.3, 0.5, 1, 16, 1, true), basic('#ffd98a', { side: THREE.DoubleSide }), lamps);
-  instances(group, box, basic('#fff'), neon);
+  instances(group, box, basic('#fff'), neon.filter((q) => !q.crystal));
+  instances(group, new THREE.OctahedronGeometry(0.6), basic('#fff', { transparent: true, opacity: 0.85 }), neon.filter((q) => q.crystal));
   instances(group, box, basic('#fff'), screens);
-  instances(group, box, lambert('#7b4d2a'), wood);
-  instances(group, box, lambert('#fff'), fabric);
+  instances(group, box, lambert('#ffffff'), wood.filter((q) => q.color));
+  instances(group, box, lambert('#7b4d2a'), wood.filter((q) => !q.color));
+  instances(group, new THREE.ConeGeometry(0.5, 1, 10), lambert('#fff'), fabric.filter((q) => q.cone));
+  instances(group, box, lambert('#fff'), fabric.filter((q) => !q.cone));
 }
 
 export function createScene(canvas) {
@@ -517,7 +672,7 @@ export function createScene(canvas) {
   scene.background = new THREE.Color();
   scene.fog = new THREE.Fog('#000', 160, 620);
   applyEnvironment(renderer, scene, 0.55);
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 900);
+  const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 1200);
   const hemi = new THREE.HemisphereLight('#fff', '#000', 1.2);
   const sun = new THREE.DirectionalLight('#fff1dc', 1.4);
   sun.position.set(0.4, 1, 0.3);
@@ -559,6 +714,8 @@ export function createScene(canvas) {
     const theme = THEMES[track.theme];
     scene.background.set(theme.sky);
     scene.fog.color.set(theme.sky);
+    scene.fog.near = theme.outdoor ? 220 : 160;
+    scene.fog.far = theme.outdoor ? 900 : 620;
     hemi.color.set(theme.hemi[0]);
     hemi.groundColor.set(theme.hemi[1]);
     rim.color.set(theme.glow[0]);
@@ -600,6 +757,7 @@ export function createScene(canvas) {
 
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), up = new THREE.Vector3();
   let kick = 0; // 0..1, eases in while boosting
+  let exposure = 1;
   function chase(s, x, boosting, dt) {
     kick += ((boosting ? 1 : 0) - kick) * Math.min(1, dt * (boosting ? 7 : 3));
     const cx = Math.max(-HALF_WIDTH, Math.min(HALF_WIDTH, x)) * 0.8;
@@ -613,6 +771,8 @@ export function createScene(canvas) {
     camera.position.copy(eye);
     camera.up.copy(up);
     camera.lookAt(look);
+    exposure += ((inTunnel(track, s) ? 0.62 : 1) - exposure) * Math.min(1, dt * 5);
+    renderer.toneMappingExposure = exposure;
     camera.fov = 65 + kick * 30 + (camera.aspect < 1 ? 15 : 0);
     camera.updateProjectionMatrix();
     sun.target.position.copy(V(here.p));

@@ -2,7 +2,7 @@
 import { TICK, createCar, stepCar, raceDistance } from '../public/shared/physics.js';
 import { TRACKS, getTrack } from '../public/shared/track.js';
 
-export const CAR_MODELS = 7;
+export const CAR_MODELS = 9;
 
 const MAX_PLAYERS = 6;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

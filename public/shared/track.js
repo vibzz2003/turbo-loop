@@ -3,66 +3,108 @@
 // the track), x (sideways, + is right) and h (height above the surface).
 
 export const HALF_WIDTH = 9;
-const SPREAD = 1.7, RISE = 1.3; // how much the layouts below are enlarged
+const SPREAD = 2.1, RISE = 1.4; // how much the layouts below are enlarged
 
-// Hazards: half = how close sideways counts as touching. 'slider' moves.
+// Hazards: half = how close sideways counts as touching ('gate': half-width
+// of its opening, and everything outside the opening is solid).
 export const HAZARDS = {
   cone: { half: 1.9, solid: true },
   barrier: { half: 3.1, solid: true },
-  slider: { half: 2.4, solid: true, swing: 5.5 },
+  slider: { half: 2.4, solid: true, swing: 5.5, rate: 0.025 },
+  gate: { half: 3.4, solid: true, gate: true, swing: 4.5, rate: 0.018 },
   oil: { half: 2.8, solid: false },
 };
-// Sideways position of a hazard after t ticks of the race.
-export const hazardX = (o, t) => (o.type === 'slider' ? Math.sin(t * 0.025 + o.s) * HAZARDS.slider.swing : o.x);
+// Sideways position of a hazard (a gate's opening) after t ticks of the race.
+export const hazardX = (o, t) => {
+  const h = HAZARDS[o.type];
+  return h.swing ? Math.sin(t * h.rate + o.s) * h.swing : o.x;
+};
 
-// Each track: control points [x, height, z] and the points that carry a loop.
-// Features are given as fractions of the way round.
+// Each track: control points [x, height, z], the points that carry a loop and
+// tunnels [where, length in metres]. Features are fractions of the way round;
+// a 'chicane' becomes two barriers on alternate sides.
 const DEFS = [
   {
-    id: 'garage', name: 'Garage Grand Prix', blurb: 'Two big loops and hill sweepers', theme: 'garage',
+    id: 'garage', name: 'Garage Grand Prix', blurb: 'Two loops, a service tunnel, hill sweepers', theme: 'garage',
     points: [
       [0, 4, 0], [0, 4, 90], [0, 4, 180], [30, 8, 240], [95, 16, 255], [150, 12, 220],
       [160, 6, 150], [125, 4, 95], [150, 4, 30], [215, 10, 10], [260, 18, -50],
       [235, 12, -125], [160, 4, -145], [90, 4, -140], [30, 4, -100],
     ],
     loops: [{ cp: 1, r: 15 }, { cp: 12, r: 13 }],
+    tunnels: [[0.44, 110]],
     pads: [[0.04, 0], [0.22, -3.5], [0.42, 3.5], [0.6, 0], [0.74, 0]],
     ramps: [0.3, 0.5, 0.68],
-    hazards: [[0.1, 'barrier', 4], [0.15, 'cone', -2], [0.2, 'oil', 0], [0.26, 'slider', 0], [0.33, 'cone', 5], [0.37, 'barrier', -4.5], [0.45, 'oil', 3], [0.52, 'slider', 0], [0.57, 'cone', 0], [0.64, 'barrier', 5], [0.7, 'oil', -3], [0.78, 'slider', 0], [0.86, 'cone', -5], [0.91, 'barrier', 0], [0.96, 'cone', 3]],
+    hazards: [[0.08, 'gate'], [0.12, 'cone', -2], [0.16, 'chicane', 1], [0.21, 'oil', 0], [0.26, 'slider'], [0.31, 'barrier', 5], [0.35, 'gate'], [0.4, 'oil', 3],
+      [0.47, 'cone', 0], [0.52, 'slider'], [0.56, 'chicane', -1], [0.62, 'barrier', -4.5], [0.66, 'oil', -3], [0.72, 'gate'], [0.78, 'slider'], [0.83, 'chicane', 1], [0.88, 'cone', -5], [0.93, 'gate']],
   },
   {
-    id: 'crossover', name: 'Crossover Eight', blurb: 'A figure eight with a high bridge', theme: 'bedroom', spread: 2.1,
+    id: 'crossover', name: 'Crossover Eight', blurb: 'A figure eight under a high bridge', theme: 'bedroom', spread: 2.5,
     points: [
       [0, 4, -60], [0, 4, 0], [0, 4, 60], [30, 6, 125], [95, 10, 135], [135, 14, 90], [120, 20, 25],
       [60, 25, -35], [0, 27, -55], [-60, 23, -65], [-125, 14, -85], [-140, 8, -145], [-90, 4, -175], [-25, 4, -135],
     ],
     loops: [{ cp: 1, r: 13 }],
+    tunnels: [[0.2, 90]],
     pads: [[0.03, 0], [0.3, 3.5], [0.52, 0], [0.7, -3.5], [0.93, 0]],
     ramps: [0.24, 0.44, 0.82],
-    hazards: [[0.09, 'cone', -4], [0.14, 'barrier', 4], [0.2, 'oil', -2], [0.28, 'slider', 0], [0.34, 'cone', 1], [0.4, 'barrier', -5], [0.47, 'oil', 3], [0.57, 'slider', 0], [0.63, 'cone', 5], [0.7, 'barrier', 0], [0.77, 'oil', -4], [0.85, 'slider', 0], [0.9, 'cone', -1]],
+    hazards: [[0.09, 'cone', -4], [0.13, 'chicane', 1], [0.18, 'oil', -2], [0.26, 'slider'], [0.31, 'gate'], [0.36, 'barrier', -5], [0.41, 'oil', 3], [0.47, 'chicane', -1],
+      [0.53, 'slider'], [0.58, 'gate'], [0.63, 'cone', 5], [0.68, 'barrier', 0], [0.74, 'oil', -4], [0.79, 'gate'], [0.85, 'slider'], [0.9, 'chicane', 1]],
   },
   {
-    id: 'frenzy', name: 'Loop Frenzy', blurb: 'Three loops and big air', theme: 'arcade',
+    id: 'frenzy', name: 'Loop Frenzy', blurb: 'Three loops, a neon tube and big air', theme: 'arcade',
     points: [
       [0, 4, -120], [0, 4, -45], [0, 4, 45], [0, 4, 120], [35, 8, 185], [110, 16, 200], [180, 10, 165],
       [200, 6, 80], [200, 6, 0], [200, 6, -80], [180, 12, -165], [110, 24, -195], [40, 10, -180],
     ],
     loops: [{ cp: 1, r: 14 }, { cp: 2, r: 11 }, { cp: 8, r: 16 }],
+    tunnels: [[0.78, 100]],
     pads: [[0.02, 0], [0.36, -3.5], [0.5, 0], [0.76, 3.5]],
     ramps: [0.4, 0.73, 0.88],
-    hazards: [[0.12, 'cone', 3], [0.3, 'slider', 0], [0.36, 'barrier', -5], [0.44, 'oil', 2], [0.5, 'barrier', 5], [0.57, 'slider', 0], [0.7, 'cone', -3], [0.76, 'oil', -2], [0.82, 'barrier', 0], [0.89, 'slider', 0], [0.95, 'cone', 4]],
+    hazards: [[0.12, 'cone', 3], [0.28, 'gate'], [0.33, 'slider'], [0.38, 'chicane', -1], [0.44, 'oil', 2], [0.5, 'barrier', 5], [0.55, 'gate'],
+      [0.66, 'slider'], [0.7, 'cone', -3], [0.76, 'oil', -2], [0.8, 'chicane', 1], [0.85, 'gate'], [0.9, 'slider'], [0.95, 'cone', 4]],
   },
   {
-    id: 'doomsday', name: 'Doomsday Citadel', blurb: 'The longest run, through a falling world', theme: 'doom',
+    id: 'doomsday', name: 'Doomsday Citadel', blurb: 'Through the iron mask, past the fallen heroes', theme: 'doom',
     points: [
       [0, 6, -90], [0, 6, 0], [0, 6, 90], [10, 10, 170], [70, 22, 215], [145, 30, 195], [160, 20, 120],
       [105, 10, 70], [120, 8, -5], [200, 14, -20], [265, 26, 25], [320, 18, -30], [305, 8, -120],
       [230, 6, -150], [150, 18, -190], [60, 30, -200], [10, 14, -165],
     ],
     loops: [{ cp: 1, r: 18 }, { cp: 13, r: 15 }],
+    tunnels: [[0.24, 120], [0.62, 100]],
     pads: [[0.03, 0], [0.2, -4], [0.38, 4], [0.55, 0], [0.72, -4], [0.9, 0]],
     ramps: [0.16, 0.33, 0.5, 0.67, 0.86],
-    hazards: [[0.09, 'oil', 3], [0.13, 'slider', 0], [0.19, 'barrier', 5], [0.24, 'cone', -3], [0.29, 'slider', 0], [0.36, 'barrier', -5], [0.42, 'oil', -2], [0.47, 'slider', 0], [0.53, 'barrier', 0], [0.6, 'slider', 0], [0.65, 'oil', 4], [0.7, 'barrier', 5], [0.76, 'slider', 0], [0.81, 'cone', 0], [0.84, 'barrier', -4], [0.93, 'slider', 0]],
+    hazards: [[0.09, 'oil', 3], [0.13, 'gate'], [0.19, 'chicane', 1], [0.29, 'slider'], [0.34, 'barrier', -5], [0.39, 'gate'], [0.43, 'oil', -2], [0.47, 'slider'],
+      [0.52, 'chicane', -1], [0.57, 'gate'], [0.7, 'barrier', 5], [0.74, 'slider'], [0.78, 'oil', 4], [0.82, 'gate'], [0.87, 'chicane', 1], [0.91, 'cone', 0], [0.95, 'slider']],
+  },
+  {
+    id: 'canyon', name: 'Sky Canyon', blurb: 'Desert mesas and two rock tunnels', theme: 'canyon',
+    points: [
+      [0, 4, -100], [0, 4, 0], [0, 4, 100], [40, 8, 180], [120, 14, 210], [200, 10, 180], [240, 6, 110],
+      [220, 6, 30], [260, 12, -40], [330, 20, -60], [360, 14, -140], [300, 6, -200], [200, 6, -190],
+      [130, 16, -150], [60, 10, -170],
+    ],
+    loops: [{ cp: 1, r: 16 }],
+    tunnels: [[0.3, 120], [0.72, 90]],
+    pads: [[0.04, 0], [0.2, 4], [0.4, -4], [0.6, 0], [0.8, 4]],
+    ramps: [0.25, 0.45, 0.65, 0.88],
+    hazards: [[0.1, 'barrier', -4], [0.14, 'gate'], [0.18, 'oil', 3], [0.23, 'chicane', 1], [0.36, 'slider'], [0.41, 'cone', 2], [0.47, 'gate'], [0.52, 'chicane', -1],
+      [0.57, 'oil', -3], [0.62, 'slider'], [0.67, 'barrier', 5], [0.78, 'gate'], [0.83, 'chicane', 1], [0.9, 'slider'], [0.95, 'cone', -3]],
+  },
+  {
+    id: 'frost', name: 'Frost Peak', blurb: 'Ice patches and a glacier cave', theme: 'frost',
+    points: [
+      [0, 4, -80], [0, 4, 20], [20, 8, 110], [90, 16, 150], [170, 22, 130], [200, 14, 60], [160, 6, 0],
+      [200, 6, -70], [270, 12, -90], [300, 20, -20], [350, 12, 40], [390, 6, -40], [350, 4, -140],
+      [250, 8, -190], [150, 16, -200], [60, 8, -160],
+    ],
+    loops: [{ cp: 1, r: 14 }],
+    tunnels: [[0.5, 120]],
+    pads: [[0.05, 0], [0.25, -4], [0.45, 4], [0.65, 0], [0.85, -4]],
+    ramps: [0.2, 0.4, 0.6, 0.8],
+    hazards: [[0.1, 'oil', 0], [0.14, 'gate'], [0.18, 'chicane', -1], [0.23, 'oil', 4], [0.28, 'slider'], [0.33, 'barrier', 4], [0.38, 'oil', -3], [0.43, 'gate'],
+      [0.56, 'chicane', 1], [0.61, 'oil', 2], [0.66, 'slider'], [0.7, 'cone', -4], [0.75, 'gate'], [0.8, 'oil', -2], [0.86, 'chicane', -1], [0.92, 'slider']],
   },
 ];
 
@@ -183,13 +225,21 @@ function build(def) {
   });
 
   const loops = loopRanges.map(([a, b]) => [samples[a].s, samples[b].s]);
+
+  // Tunnels: kept clear of loops. Inside one there is no drop-off.
+  const tunnels = (def.tunnels || []).map(([f, size]) => {
+    let a = f * length;
+    for (const [la, lb] of loops) if (a + size > la - 30 && a < lb + 30) a = lb + 30;
+    return [a, a + size];
+  });
+  for (const a of samples) a.tunnel = tunnels.some(([x, y]) => a.s >= x && a.s <= y);
   // Keep features out of loops and their run-ups; hazards also out of open bends.
   const clear = (f) => {
     let d = f * length;
     for (const [a, b] of loops) if (d > a - 40 && d < b + 45) d = b + 45;
     return d;
   };
-  const bendNear = (d) => samples.some((a) => Math.abs(a.s - d) < 28 && Math.abs(a.curve) > SHARP);
+  const bendNear = (d) => samples.some((a) => Math.abs(a.s - d) < 34 && Math.abs(a.curve) > SHARP);
   const open = (f) => {
     let d = clear(f);
     for (let i = 0; i < 80 && bendNear(d); i++) d = clear((d + 5) / length);
@@ -199,17 +249,23 @@ function build(def) {
   const spaced = (list) => {
     const out = [];
     for (const o of list.sort((a, b) => a.s - b.s)) {
-      const min = out.length ? out[out.length - 1].s + 28 : 60;
+      const min = out.length ? out[out.length - 1].s + (out[out.length - 1].type === 'chicane' ? 44 : 30) : 60;
       if (o.s < min) o.s = open(min / length);
       if (o.s < length - 40 && (!out.length || o.s > out[out.length - 1].s + 20)) out.push(o);
     }
     return out;
   };
+  const chicanes = (list) => list.flatMap((o) => (o.type !== 'chicane' ? [o] : [
+    { s: o.s, type: 'barrier', x: 4.6 * o.x },
+    { s: o.s + 13, type: 'barrier', x: -4.6 * o.x },
+  ]));
+  samples.forEach((a) => { a.open = a.tunnel ? 0 : openSide(a.curve); });
   return {
     id: def.id, name: def.name, blurb: def.blurb, theme: def.theme, samples, length, loops,
     pads: def.pads.map(([f, x]) => ({ s: clear(f), x })),
     ramps: def.ramps.map((f) => ({ s: clear(f) })),
-    hazards: spaced(def.hazards.map(([f, type, x]) => ({ s: open(f), type, x }))),
+    hazards: chicanes(spaced(def.hazards.map(([f, type, x = 0]) => ({ s: open(f), type, x })))),
+    tunnels,
   };
 }
 
@@ -228,6 +284,8 @@ function indexAt(track, s) {
   return lo;
 }
 
+export function openAt(track, s) { return track.samples[indexAt(track, wrap(track, s))].open; }
+export function inTunnel(track, s) { const w = wrap(track, s); return track.tunnels.some(([a, b]) => w >= a && w <= b); }
 export function curveAt(track, s) { return track.samples[indexAt(track, wrap(track, s))].curve; }
 export function inLoop(track, s) { const w = wrap(track, s); return track.loops.some(([a, b]) => w >= a && w <= b); }
 

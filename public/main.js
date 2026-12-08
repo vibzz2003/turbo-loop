@@ -399,7 +399,7 @@ $('cars').replaceChildren(...CARS.map((c, i) => {
   return b;
 }));
 
-const THEME_COLORS = { garage: '#2550b8', bedroom: '#b5527a', arcade: '#6a24c9', doom: '#1f6b2c' };
+const THEME_COLORS = { garage: '#2550b8', bedroom: '#b5527a', arcade: '#6a24c9', doom: '#1f6b2c', canyon: '#c0602a', frost: '#3d8fc9' };
 $('tracks').replaceChildren(...TRACKS.map((t) => {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 130;
@@ -484,7 +484,7 @@ function frame(now) {
     const { s, x, h, v, pad, fall } = car.show;
     place(track, car.mesh, s, x, h);
     const u = car.mesh.userData;
-    const boosting = !fall && (pad > 0 || v > 39);
+    const boosting = !fall && (pad > 0 || v > 58);
     // A tag on a car behind us would hang over our own view.
     if (u.tag) u.tag.visible = s > (cars.get(myId)?.show?.s ?? -Infinity) - 2;
     u.flame.visible = boosting;
@@ -500,7 +500,7 @@ function frame(now) {
   }
 
   const mine = cars.get(myId)?.show;
-  const boosting = !!mine && racing && !mine.fall && (mine.pad > 0 || mine.v > 39);
+  const boosting = !!mine && racing && !mine.fall && (mine.pad > 0 || mine.v > 58);
   if (mine) {
     view.chase(mine.s, mine.fall ? 0 : mine.x, boosting, dt);
     drawHud();

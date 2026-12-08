@@ -1,15 +1,16 @@
 // Driving model, run by the server (authoritative) and by each client for its
 // own car (prediction). Both step it at the same fixed rate.
-import { HALF_WIDTH, HAZARDS, hazardX, curveAt, openSide, inLoop, wrap } from './track.js';
+import { HALF_WIDTH, HAZARDS, hazardX, curveAt, openAt, inLoop, wrap } from './track.js';
 
 export const TICK = 1 / 60;
 export const LAPS = 2;
 export const LEFT = 1, RIGHT = 2, BRAKE = 4, BOOST = 8;
 
-const CRUISE = 34, BOOSTED = 62, BRAKED = 18, ACCEL = 22, STEER = 14, GRAVITY = 30;
+export const CRUISE = 48;
+const BOOSTED = 76, BRAKED = 24, ACCEL = 30, STEER = 14, GRAVITY = 30;
 export const CAR_LEN = 3.4, CAR_WIDTH = 2;
 export const FALL_TIME = 3;
-const REACH = 2.3, FLY_OFF_SPEED = 26;
+const REACH = 2.3, FLY_OFF_SPEED = 34;
 const EDGE = HALF_WIDTH - CAR_WIDTH / 2;
 
 export function gridSlot(i) {
@@ -69,17 +70,17 @@ export function stepCar(track, c, input, others = []) {
   c.x += dir * STEER * grip * (air ? 0.4 : 1) * (c.slick > 0 ? 0.15 : 1) * TICK;
   if (c.slick > 0 && !air) c.x += Math.sin(c.slick * 9) * 7 * TICK; // skidding
   const curve = curveAt(track, c.s);
-  if (!air) c.x -= curve * c.v * c.v * 0.5 * TICK; // pushed to the outside
+  if (!air) c.x -= curve * c.v * c.v * 0.33 * TICK; // pushed to the outside
 
   if (Math.abs(c.x) > EDGE) {
     const side = Math.sign(c.x);
-    if (side === openSide(curve) && c.v > FLY_OFF_SPEED) {
+    if (side === openAt(track, c.s) && c.v > FLY_OFF_SPEED) {
       Object.assign(c, { fall: FALL_TIME, side, vy: 6, h: Math.max(c.h, 0.01), pad: 0 });
       ev.push('fall');
       return ev;
     }
     c.x = side * EDGE;
-    if (c.v > 24) { c.v -= 18 * TICK; ev.push('rail'); }
+    if (c.v > 30) { c.v -= 18 * TICK; ev.push('rail'); }
   }
 
   const from = c.s;
@@ -90,9 +91,11 @@ export function stepCar(track, c, input, others = []) {
     for (const o of track.hazards) {
       const gap = wrap(track, o.s - from);
       if (gap >= REACH + c.v * TICK) continue;
-      const { half, solid } = HAZARDS[o.type];
-      const dx = c.x - hazardX(o, c.t);
-      if (Math.abs(dx) >= half) continue;
+      const { half, solid, gate } = HAZARDS[o.type];
+      const at = hazardX(o, c.t);
+      const dx = c.x - at;
+      // A gate blocks everything except its opening; other hazards block only themselves.
+      if (gate ? Math.abs(dx) < half - CAR_WIDTH / 2 : Math.abs(dx) >= half) continue;
       if (!solid) {
         if (c.slick === 0 && c.v > 8) { c.slick = 1.2; c.v *= 0.8; ev.push('skid'); }
       } else if (gap > REACH - 0.6) {
@@ -101,7 +104,8 @@ export function stepCar(track, c, input, others = []) {
         c.v = 0;
         c.pad = 0;
       } else {
-        c.x = hazardX(o, c.t) + (Math.sign(dx) || 1) * half; // clipped its side
+        // clipped its side: pushed into the gate's opening, or off the hazard
+        c.x = gate ? at + Math.sign(dx) * (half - CAR_WIDTH / 2 - 0.05) : at + (Math.sign(dx) || 1) * half;
       }
     }
   }
@@ -117,7 +121,7 @@ export function stepCar(track, c, input, others = []) {
     }
   } else {
     if (track.ramps.some((r) => crossed(track, from, moved, r.s))) {
-      c.vy = 4 + c.v * 0.15; c.h = 0.01; ev.push('jump');
+      c.vy = 4 + c.v * 0.13; c.h = 0.01; ev.push('jump');
     }
     for (const p of track.pads) {
       if (crossed(track, from, moved, p.s) && Math.abs(c.x - p.x) < 2.6) {
