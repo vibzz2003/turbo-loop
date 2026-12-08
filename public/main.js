@@ -1,0 +1,422 @@
+import { TRACK, wrap } from './shared/track.js';
+import { TICK, LAPS, LEFT, RIGHT, BRAKE, BOOST, stepCar, createCar, raceDistance } from './shared/physics.js';
+import { createScene, makeCar, place, COLORS } from './scene.js';
+import { unlockAudio, setMuted, setEngine, play } from './audio.js';
+
+const $ = (id) => document.getElementById(id);
+const view = createScene($('view'));
+const touchDevice = matchMedia('(pointer: coarse)').matches;
+
+let ws = null;
+let myId = null;
+let room = null;
+const cars = new Map(); // id -> { mesh, net, at, show }
+let me = null;          // predicted state of own car
+let prev = null;        // state one tick earlier, for smooth drawing
+let offset = { s: 0, x: 0, h: 0 }; // leftover prediction error, faded out
+let pending = [];       // inputs the server hasn't confirmed yet
+let unsent = [];
+let seq = 0;
+let racing = false;
+let finishTime = 0;
+let raceTime = 0;
+let latency = 0.05;     // one-way, seconds
+let lapShown = 1;
+
+// ---------- network ----------
+
+function connect(then) {
+  if (ws && ws.readyState === 1) return then();
+  $('error').textContent = 'Connecting… (a sleeping free server can take a minute)';
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  ws.onopen = () => { $('error').textContent = ''; ping(); then(); };
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+  ws.onclose = () => {
+    ws = null;
+    reset();
+    $('error').textContent = 'Connection lost. Create or join again.';
+  };
+}
+const send = (msg) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
+const ping = () => send({ t: 'ping', at: performance.now() });
+setInterval(ping, 2000);
+
+function handle(msg) {
+  if (msg.t === 'pong') {
+    const rtt = performance.now() - msg.at;
+    latency = latency * 0.7 + (rtt / 2000) * 0.3;
+    $('ping').textContent = `${Math.round(rtt)} ms`;
+  } else if (msg.t === 'error') {
+    $('error').textContent = msg.message;
+  } else if (msg.t === 'joined') {
+    myId = msg.id;
+    history.replaceState(null, '', `?room=${msg.code}`);
+  } else if (msg.t === 'room') {
+    room = msg;
+    syncCars();
+    renderRoom();
+  } else if (msg.t === 'countdown') {
+    beginRace(msg.seconds);
+  } else if (msg.t === 'go') {
+    racing = true;
+    flash('GO!', 900);
+    play('go');
+  } else if (msg.t === 's') {
+    snapshot(msg);
+  } else if (msg.t === 'results') {
+    showResults(msg.list);
+  }
+}
+
+function snapshot(msg) {
+  raceTime = msg.time;
+  for (const [id, s, x, h, vy, v, meter, pad, stun, ack, finish] of msg.cars) {
+    const state = { s, x, h, vy, v, meter, pad, stun };
+    const car = cars.get(id);
+    if (!car) continue;
+    car.net = state;
+    car.at = performance.now();
+    car.finish = finish;
+    if (id !== myId) continue;
+    finishTime = finish;
+    // Rewind to the server's state and replay what it hasn't processed yet.
+    while (pending.length && pending[0].q <= ack) pending.shift();
+    const before = me;
+    me = { ...state };
+    const others = otherStates();
+    for (const p of pending) stepCar(me, p.k, others);
+    if (before) {
+      for (const key of ['s', 'x', 'h']) offset[key] += before[key] - me[key];
+      if (Math.abs(offset.s) > 15) offset = { s: 0, x: 0, h: 0 };
+      prev = { ...prev, s: prev.s - (before.s - me.s), x: prev.x - (before.x - me.x), h: prev.h - (before.h - me.h) };
+    } else {
+      prev = { ...me };
+    }
+  }
+}
+
+// Where other cars most likely are right now.
+function otherStates() {
+  const out = [];
+  for (const [id, car] of cars) {
+    if (id === myId || !car.net || car.finish) continue;
+    const age = racing ? Math.min(0.3, (performance.now() - car.at) / 1000 + latency) : 0;
+    out.push({ ...car.net, s: car.net.s + car.net.v * age });
+  }
+  return out;
+}
+
+// ---------- room and race flow ----------
+
+function syncCars() {
+  const ids = new Set(room.players.filter((p) => p.racing).map((p) => p.id));
+  for (const [id, car] of cars) {
+    if (!ids.has(id)) { view.remove(car.mesh); cars.delete(id); }
+  }
+  for (const p of room.players) {
+    if (!p.racing || cars.has(p.id)) continue;
+    const mesh = makeCar(p.color, p.id === myId ? null : p.name);
+    view.add(mesh);
+    cars.set(p.id, { mesh, net: null, at: 0, show: null, finish: 0 });
+  }
+}
+
+function clearCars() {
+  for (const car of cars.values()) view.remove(car.mesh);
+  cars.clear();
+}
+
+function beginRace(seconds) {
+  clearCars(); // colours or shapes may belong to different people now
+  me = prev = null;
+  offset = { s: 0, x: 0, h: 0 };
+  pending = [];
+  unsent = [];
+  seq = 0;
+  racing = false;
+  finishTime = raceTime = 0;
+  lapShown = 1;
+  $('results').hidden = true;
+  $('lobby').hidden = true;
+  for (let i = 0; i < seconds; i++) {
+    setTimeout(() => {
+      if (!room || racing) return;
+      flash(String(seconds - i), 900);
+      play('beep');
+    }, i * 1000);
+  }
+}
+
+let flashTimer;
+function flash(text, ms) {
+  $('big').textContent = text;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { $('big').textContent = ''; }, ms);
+}
+
+function item(name, color, note) {
+  const li = document.createElement('li');
+  const dot = document.createElement('i');
+  dot.style.background = COLORS[color % COLORS.length];
+  const small = document.createElement('small');
+  small.textContent = note;
+  li.append(dot, name, small);
+  return li;
+}
+
+function renderRoom() {
+  const mine = room.players.find((p) => p.id === myId);
+  const host = room.host === myId;
+  const inRace = (room.phase === 'racing' || room.phase === 'countdown') && mine?.racing;
+  $('menu').hidden = true;
+  $('lobby').hidden = !(room.phase === 'lobby' || ((room.phase === 'racing' || room.phase === 'countdown') && !mine?.racing));
+  if (room.phase !== 'results') $('results').hidden = true;
+  $('hud').hidden = room.phase === 'lobby' || room.phase === 'results';
+  $('touch').hidden = !(inRace && touchDevice);
+  $('roomcode').textContent = room.code;
+  $('players').replaceChildren(...room.players.map((p) =>
+    item(p.name, p.color, [p.id === room.host ? 'host' : '', p.id === myId ? 'you' : ''].filter(Boolean).join(' · '))));
+  const enough = room.players.length >= 2;
+  $('start').hidden = !host || room.phase !== 'lobby';
+  $('start').disabled = !enough;
+  $('lobbyinfo').textContent = room.phase !== 'lobby' ? 'Race in progress. You join the next one.'
+    : !enough ? 'Waiting for friends (2–6 racers)…'
+      : host ? '' : 'Waiting for the host to start…';
+  $('rematch').hidden = !host;
+  $('rematch').disabled = !enough;
+  $('rematchinfo').textContent = !enough ? 'Waiting for another racer…' : host ? '' : 'Waiting for the host to start a rematch…';
+}
+
+const timeText = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+
+function showResults(list) {
+  racing = false;
+  $('big').textContent = '';
+  const won = list[0]?.id === myId;
+  $('winner').textContent = won ? '🏆 You win!' : `🏆 ${list[0]?.name ?? 'Nobody'} wins!`;
+  $('standings').replaceChildren(...list.map((p, i) =>
+    item(`${i + 1}. ${p.name}`, p.color, p.time === null ? 'did not finish' : timeText(p.time))));
+  $('results').hidden = false;
+  play('win');
+}
+
+function reset() {
+  room = null;
+  myId = null;
+  racing = false;
+  me = prev = null;
+  clearCars();
+  for (const id of ['lobby', 'results', 'hud', 'touch']) $(id).hidden = true;
+  $('menu').hidden = false;
+  $('big').textContent = '';
+}
+
+// ---------- input ----------
+
+let keys = 0;
+const KEYMAP = {
+  ArrowLeft: LEFT, KeyA: LEFT, ArrowRight: RIGHT, KeyD: RIGHT,
+  ArrowDown: BRAKE, KeyS: BRAKE, Space: BOOST, ArrowUp: BOOST, KeyW: BOOST,
+};
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || !KEYMAP[e.code]) return;
+  keys |= KEYMAP[e.code];
+  e.preventDefault();
+});
+addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys &= ~KEYMAP[e.code]; });
+addEventListener('blur', () => { keys = 0; });
+
+for (const button of document.querySelectorAll('[data-key]')) {
+  const bit = Number(button.dataset.key);
+  const set = (down) => (e) => {
+    e.preventDefault();
+    keys = down ? keys | bit : keys & ~bit;
+    button.classList.toggle('down', down);
+  };
+  button.addEventListener('pointerdown', set(true));
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, set(false));
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ---------- menus ----------
+
+const nameInput = $('name');
+nameInput.value = localStorage.getItem('turboName') || '';
+$('code').value = new URLSearchParams(location.search).get('room') || '';
+const playerName = () => {
+  localStorage.setItem('turboName', nameInput.value.trim());
+  return nameInput.value.trim();
+};
+addEventListener('pointerdown', unlockAudio);
+addEventListener('keydown', unlockAudio);
+$('create').onclick = () => connect(() => send({ t: 'create', name: playerName() }));
+$('join').onclick = () => {
+  const code = $('code').value.trim();
+  if (!code) { $('error').textContent = 'Enter the room code.'; return; }
+  connect(() => send({ t: 'join', name: playerName(), code }));
+};
+$('start').onclick = $('rematch').onclick = (e) => { e.target.blur(); send({ t: 'start' }); };
+for (const b of document.querySelectorAll('.leave')) {
+  b.onclick = () => { send({ t: 'leave' }); history.replaceState(null, '', location.pathname); reset(); };
+}
+$('roomcode').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $('lobbyinfo').textContent = 'Invite link copied.';
+  } catch {
+    $('lobbyinfo').textContent = location.href;
+  }
+};
+let muted = false;
+$('mute').onclick = (e) => {
+  muted = !muted;
+  setMuted(muted);
+  e.target.textContent = muted ? '🔇' : '🔊';
+  e.target.blur();
+};
+
+// ---------- loop ----------
+
+function tick() {
+  if (!racing || !me) return;
+  const k = finishTime ? 0 : keys;
+  prev = { ...me };
+  const events = stepCar(me, k, finishTime ? [] : otherStates());
+  pending.push({ q: ++seq, k });
+  if (pending.length > 240) pending.shift();
+  unsent.push(k);
+  if (unsent.length >= 2) {
+    send({ t: 'in', q: seq - unsent.length + 1, k: unsent });
+    unsent = [];
+  }
+  for (const e of events) play(e);
+  if ((k & BOOST) && me.meter > 0) play('boost');
+}
+
+const map = $('map').getContext('2d');
+const mapPoints = TRACK.samples.filter((_, i) => i % 4 === 0).map((a) => a.p);
+const xs = mapPoints.map((p) => p[0]), zs = mapPoints.map((p) => p[2]);
+const scale = 130 / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
+const mx = (p) => 10 + (p[0] - Math.min(...xs)) * scale;
+const mz = (p) => 10 + (p[2] - Math.min(...zs)) * scale;
+
+function drawMap() {
+  map.clearRect(0, 0, 150, 150);
+  map.strokeStyle = '#ff7a00';
+  map.lineWidth = 4;
+  map.beginPath();
+  mapPoints.forEach((p, i) => (i ? map.lineTo(mx(p), mz(p)) : map.moveTo(mx(p), mz(p))));
+  map.closePath();
+  map.stroke();
+  for (const p of room.players) {
+    const car = cars.get(p.id);
+    if (!car?.show) continue;
+    const w = wrap(car.show.s);
+    const at = TRACK.samples.findLast((a) => a.s <= w).p;
+    map.fillStyle = COLORS[p.color % COLORS.length];
+    map.beginPath();
+    map.arc(mx(at), mz(at), p.id === myId ? 6 : 4, 0, 7);
+    map.fill();
+    map.strokeStyle = '#fff';
+    map.lineWidth = p.id === myId ? 2 : 1;
+    map.stroke();
+  }
+}
+
+function drawHud() {
+  const mine = cars.get(myId);
+  if (!mine?.show) return;
+  const order = [...cars.entries()].sort(([, a], [, b]) =>
+    (a.finish || Infinity) - (b.finish || Infinity) || (b.show?.s ?? 0) - (a.show?.s ?? 0));
+  const rank = order.findIndex(([id]) => id === myId) + 1;
+  const lap = Math.min(LAPS, Math.max(1, Math.floor(me.s / TRACK.length) + 1));
+  if (lap > lapShown) {
+    lapShown = lap;
+    flash(lap === LAPS ? 'FINAL LAP' : `LAP ${lap}`, 1200);
+    play('lap');
+  }
+  if (finishTime && $('big').textContent !== 'FINISH!') {
+    clearTimeout(flashTimer);
+    $('big').textContent = 'FINISH!';
+  }
+  $('place').textContent = `${rank}/${order.length}`;
+  $('lap').textContent = `LAP ${lap}/${LAPS}`;
+  $('clock').textContent = timeText(finishTime || raceTime);
+  $('speed').textContent = `${Math.round(me.v * 6)} km/h`;
+  $('boostfill').style.transform = `scaleX(${me.meter})`;
+}
+
+let last = performance.now();
+let acc = 0;
+let idle = 0;
+function frame(now) {
+  const dt = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  acc += dt;
+  while (acc >= TICK) { acc -= TICK; tick(); }
+  const alpha = acc / TICK;
+
+  const fade = Math.exp(-dt * 10);
+  offset.s *= fade; offset.x *= fade; offset.h *= fade;
+
+  const others = otherStates();
+  let i = 0;
+  for (const [id, car] of cars) {
+    if (!car.net) continue;
+    let target;
+    if (id === myId && me) {
+      target = {
+        s: prev.s + (me.s - prev.s) * alpha + offset.s,
+        x: prev.x + (me.x - prev.x) * alpha + offset.x,
+        h: Math.max(0, prev.h + (me.h - prev.h) * alpha + offset.h),
+        v: me.v, pad: me.pad,
+      };
+      car.show = target;
+    } else {
+      const age = racing ? Math.min(0.3, (now - car.at) / 1000 + latency) : 0;
+      target = { ...car.net, s: car.net.s + car.net.v * age };
+      if (!car.show || Math.abs(car.show.s - target.s) > 20) car.show = { ...target };
+      const k = Math.min(1, dt * 12);
+      car.show.s += car.net.v * (racing ? dt : 0);
+      car.show.s += (target.s - car.show.s) * k;
+      car.show.x += (target.x - car.show.x) * k;
+      car.show.h += (target.h - car.show.h) * k;
+      car.show.v = target.v;
+      car.show.pad = target.pad;
+    }
+    const { s, x, h, v, pad } = car.show;
+    place(car.mesh, s, x, h);
+    const u = car.mesh.userData;
+    const boosting = pad > 0 || v > 38;
+    u.flame.visible = boosting;
+    u.flame.scale.z = 0.8 + Math.random() * 0.5;
+    for (const w of u.wheels) w.rotation.x += (v * dt) / 0.55;
+    u.shadow.position.y = 0.06 - h;
+    u.body.rotation.x = h > 0 ? -0.12 : 0;
+    i++;
+  }
+
+  const mine = cars.get(myId)?.show;
+  const boosting = !!mine && racing && (mine.pad > 0 || mine.v > 38);
+  if (mine) {
+    view.chase(mine.s, mine.x, boosting, dt);
+    drawHud();
+  } else {
+    // Menu or waiting: fly slowly round the track (or follow the leader).
+    const leader = others.reduce((a, b) => (!a || b.s > a.s ? b : a), null);
+    idle += dt * 18;
+    view.chase(leader ? leader.s : idle, 0, false, dt);
+  }
+  if (room && !$('hud').hidden) drawMap();
+  $('speedlines').style.opacity = boosting ? 0.7 : 0;
+  setEngine(mine ? mine.v : 0, boosting, !!mine && $('results').hidden);
+  view.render(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Used by the browser tests to inspect the game.
+window.turbo = {
+  state: () => ({ me, racing, finishTime, pending: pending.length, offset, cars: cars.size, total: raceDistance() }),
+  press: (k) => { keys = k; },
+};

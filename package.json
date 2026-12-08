@@ -1,0 +1,19 @@
+{
+  "name": "turbo-loop",
+  "version": "1.0.0",
+  "description": "Multiplayer toy-track racing in the browser",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
+    "bot": "node tools/bot.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.1"
+  }
+}

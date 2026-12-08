@@ -1,0 +1,49 @@
+# Turbo Loop — project specs (edit anything)
+
+Multiplayer toy-car racing in the browser: bright orange track, loops, jumps, boosts.
+All art, sounds and names are original.
+
+## Key choices (confirmed)
+
+- Platform: web, laptop and phone browsers
+- Graphics: full 3D (Three.js)
+- Players: 2–6 per room
+- Controls: auto-accelerate; steer, brake, boost (arrows / WASD / space, touch buttons)
+
+## Game
+
+- Guest name, create a room, share a private code, friends join. Host starts.
+- 3-2-1 countdown, 3 laps (about 2 minutes).
+- Track: curves, lane choice, boost pads, jump ramps, loops, a few obstacles.
+- Boost meter, filled by boost pads and clean jumps. Slipstream behind another car.
+- Bumping slows you a little; curves push you into the rails, which costs speed. No weapons.
+- Finish screen with winner and standings, **Rematch** button (same room).
+- 4–6 car colours/shapes of our own design; same performance.
+- Sounds made in code (Web Audio): engine, boost, jump, bump, countdown, win. Mute button.
+
+## Taken from good racing games
+
+Strong sense of speed, boost and slipstream (arcade racers), obstacle and jump timing
+(bike racers), instant rematch, mini-map showing everyone.
+
+## No lag
+
+- Your own car responds immediately on your device (client prediction).
+- Other cars are smoothed (interpolation); the server decides positions and the winner.
+- Small, fixed-rate network updates; 60 fps drawing; no large downloads.
+- Free Render hosting sleeps when idle: the first visit can take about a minute.
+  The server region is picked close to you (Singapore for India).
+
+## Tech
+
+Node + `ws` server (authoritative), plain HTML/CSS/JS client, free Render hosting,
+GitHub `vibzz2003`, personal Gmail in the repo's local git config.
+
+## Done means
+
+Create room → friend joins by code → race → winner → rematch, with no noticeable lag,
+tested with at least two players.
+
+## Not in v1
+
+Accounts, public matchmaking, AI opponents, track editor, multiple tracks.
