@@ -68,12 +68,12 @@ li small { float: right; opacity: 0.8; }
   #map { width: 100px; height: 100px; }
 }
 
-.panel.wide { width: min(720px, 96vw); }
+.panel.wide { width: min(800px, 96vw); }
 h3 { font-size: 15px; font-style: italic; text-align: left; color: #ffd400; }
 h3 small { color: #fff; opacity: 0.7; font-weight: 500; }
 .lobbyhead { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .lobbyhead .code { width: 100%; font-size: 28px; padding: 8px; }
-.cards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; flex-shrink: 0; }
+.cards { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; flex-shrink: 0; }
 .card {
   position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden;
   border-radius: 10px 10px 14px 14px; border: 3px solid transparent; box-shadow: 0 4px 10px rgba(0,0,0,0.4);
@@ -86,10 +86,11 @@ h3 small { color: #fff; opacity: 0.7; font-weight: 500; }
 .card em { font-size: 9px; font-weight: 500; opacity: 0.8; padding: 1px 3px 6px; }
 .card[aria-pressed="true"] { border-color: #ffd400; box-shadow: 0 0 14px #ffd400; }
 .card:disabled { opacity: 1; }
-.cards.tracks { grid-template-columns: repeat(3, 1fr); }
+.cards.tracks { grid-template-columns: repeat(4, 1fr); }
 .tracks .card:disabled:not([aria-pressed="true"]) { opacity: 0.45; }
 @media (max-width: 560px) {
-  .cards { grid-template-columns: repeat(3, 1fr); }
+  .cards { grid-template-columns: repeat(4, 1fr); }
+  .cards.tracks { grid-template-columns: repeat(2, 1fr); }
   .lobbyhead { grid-template-columns: 1fr; }
 }
 .tracks .card canvas { width: auto; height: min(130px, 20vh); align-self: center; }

@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { HALF_WIDTH, frameAt, openSide } from './shared/track.js';
+import { HALF_WIDTH, frameAt, openSide, hazardX } from './shared/track.js';
 import { applyEnvironment } from './cars.js';
 
 export const PLAYER_COLORS = ['#ff4b55', '#4d8dff', '#3fe070', '#ffd400', '#c07bff', '#2fe6f5'];
@@ -14,6 +14,7 @@ const THEMES = {
   garage: { sky: '#0c1334', floor: ['#3a3f52', '#2f3446'], wall: '#1b2450', hemi: ['#9db4ff', '#3a2a22'], glow: ['#2f8cff', '#ff7a1a'] },
   bedroom: { sky: '#34275a', floor: ['#8a5a33', '#7a4d2b'], wall: '#4a3a78', hemi: ['#ffe2c4', '#4a3050'], glow: ['#ffcf6b', '#ff6fae'] },
   arcade: { sky: '#12061f', floor: ['#17102e', '#120c26'], wall: '#1f0f3d', hemi: ['#c7a6ff', '#1a2050'], glow: ['#00f0ff', '#ff2fd0'] },
+  doom: { sky: '#12100d', floor: ['#1c1815', '#140f0d'], wall: '#1d1712', hemi: ['#c8ffb8', '#5a1e0c'], glow: ['#39ff6a', '#ff4a12'], oil: '#1d8f3a', slider: '#3a3f3c' },
 };
 const TOY = ['#e8202a', '#1565ff', '#18b84a', '#ffd400', '#a33cff', '#00c8d7'];
 
@@ -216,8 +217,8 @@ function buildTrack(group, track, theme) {
 
   // Start line and gate.
   const checks = [];
-  for (let i = 0; i < 28; i++) {
-    const col = i % 14, row = Math.floor(i / 14);
+  for (let i = 0; i < W * 4; i++) {
+    const col = i % (W * 2), row = Math.floor(i / (W * 2));
     checks.push(on(row, -W + 0.5 + col, 0.05, { s: [1, 0.05, 1], color: (col + row) % 2 ? '#111111' : '#ffffff' }));
   }
   instances(group, box, basic('#fff'), checks);
@@ -254,8 +255,34 @@ function buildTrack(group, track, theme) {
   wedgeGeo.rotateY(-Math.PI / 2).translate(W - 0.2, 0, -6);
   instances(group, wedgeGeo, plastic('#ffc400'), track.ramps.map((r) => on(r.s, 0, 0)));
 
-  // Cones.
-  const cones = track.cones.map((o) => on(o.s, o.x, 0.9));
+  // Hazards: cones, striped barriers, oil slicks and sliding crushers.
+  const of = (type) => track.hazards.filter((o) => o.type === type);
+  const stripes = canvasTexture(128, 32, (g) => {
+    g.fillStyle = '#ffd400'; g.fillRect(0, 0, 128, 32);
+    g.fillStyle = '#151515';
+    for (let x = -32; x < 140; x += 32) { g.beginPath(); g.moveTo(x, 32); g.lineTo(x + 16, 32); g.lineTo(x + 48, 0); g.lineTo(x + 32, 0); g.fill(); }
+  });
+  instances(group, box, lambert('#ffffff', { map: stripes }), of('barrier').map((o) => on(o.s, o.x, 0.9, { s: [4.8, 1.7, 1] })));
+  instances(group, new THREE.CircleGeometry(2.4, 18).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: theme.oil || '#0b0b12', metalness: 0.9, roughness: 0.1 }),
+    of('oil').map((o) => on(o.s, o.x, 0.07, { s: [1, 1, 1.5] })));
+  const sliders = of('slider').map((o) => {
+    const mesh = new THREE.Group();
+    const body = new THREE.Mesh(box, lambert(theme.slider || '#2b57a8'));
+    body.position.y = 1.4;
+    body.scale.set(3.4, 2.6, 1.4);
+    const face = new THREE.Mesh(box, basic('#fff', { map: stripes }));
+    face.position.set(0, 1.4, -0.75);
+    face.scale.set(3.2, 1.1, 0.1);
+    mesh.add(body, face);
+    group.add(mesh);
+    return { o, mesh };
+  });
+  group.userData.update = (t) => {
+    for (const { o, mesh } of sliders) place(track, mesh, o.s, hazardX(o, t), 0);
+  };
+  group.userData.update(0);
+  const cones = of('cone').map((o) => on(o.s, o.x, 0.9));
   instances(group, new THREE.ConeGeometry(0.9, 1.8, 10), lambert('#ff2d2d'), cones);
   instances(group, new THREE.CylinderGeometry(0.42, 0.56, 0.35, 10), basic('#fff'), cones);
 }
@@ -274,10 +301,21 @@ function floorTexture(theme, name) {
       }
       return;
     }
+    if (name === 'doom') {
+      for (let i = 0; i < 26; i++) {
+        let x = rnd() * 256, y = rnd() * 256;
+        g.strokeStyle = rnd() > 0.35 ? '#ff5a14' : '#39ff6a';
+        g.lineWidth = 0.7 + rnd() * 1.6;
+        g.beginPath(); g.moveTo(x, y);
+        for (let k = 0; k < 4; k++) { x += rnd() * 36 - 18; y += rnd() * 36 - 18; g.lineTo(x, y); }
+        g.stroke();
+      }
+    }
     for (let i = 0; i < 2600; i++) {
       g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
       g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 3, 1 + rnd() * 3);
     }
+    if (name === 'doom') return;
     g.strokeStyle = name === 'arcade' ? '#5b2bd6' : 'rgba(0,0,0,0.4)';
     g.lineWidth = name === 'arcade' ? 3 : 2;
     g.strokeRect(0, 0, 256, 256);
@@ -311,7 +349,7 @@ function buildRoom(group, track, name, theme) {
     const inward = at === (axis === 'x' ? minX : minZ) ? 1 : -1;
     const spot = (u, y, off) => (axis === 'x' ? [at + inward * off, y, from + u] : [from + u, y, at + inward * off]);
     const ry = axis === 'x' ? Math.PI / 2 : 0;
-    for (let u = 40; u < along - 30; u += 85) {
+    for (let u = 40; name !== 'doom' && u < along - 30; u += 85) {
       frames.push({ p: spot(u, 40, 0.5), ry, s: [34, 30, 0.6] });
       windows.push({ p: spot(u, 40, 1), ry, s: [29, 25, 0.4], color: name === 'arcade' ? pick(theme.glow) : name === 'bedroom' ? '#22306e' : '#26406f' });
       frames.push({ p: spot(u, 40, 1.4), ry, s: [1.2, 26, 0.3] });
@@ -338,7 +376,7 @@ function buildRoom(group, track, name, theme) {
     return null;
   };
   const scatter = (count, radius, fn) => {
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * 1.8; i++) {
       const at = spot(radius);
       if (at) fn(at[0], at[1], rnd() * Math.PI);
     }
@@ -360,7 +398,7 @@ function buildRoom(group, track, name, theme) {
   });
 
   // Floor lamps with a bright shade.
-  scatter(7, 8, (x, z) => {
+  scatter(name === 'doom' ? 0 : 7, 8, (x, z) => {
     metal.push({ p: [x, Y + 12, z], s: [1, 24, 1] });
     lamps.push({ p: [x, Y + 26, z], s: [11, 7, 11] });
     neon.push({ p: [x, Y + 22.6, z], s: [6, 0.5, 6], color: '#fff1c0' });
@@ -411,6 +449,29 @@ function buildRoom(group, track, name, theme) {
       fabric.push({ p: [x - Math.sin(ry) * 16, Y + 11, z - Math.cos(ry) * 16], ry, s: [18, 3, 8], color: '#f4f1ea' });
       wood.push({ p: [x - Math.sin(ry) * 23, Y + 10, z - Math.cos(ry) * 23], ry, s: [28, 20, 2] });
     });
+  } else if (name === 'doom') {
+    scatter(34, 12, (x, z, ry) => { // ruined towers with broken tops
+      let y = Y;
+      let w = 11 + rnd() * 7;
+      for (let i = 0; i < 2 + rnd() * 4; i++) {
+        const h = 8 + rnd() * 9;
+        blocks.push({ p: [x, y + h / 2, z], ry: ry + i * 0.12, s: [w, h, w], color: pick(['#3b3430', '#2c2a2c', '#45382f']) });
+        screens.push({ p: [x + Math.sin(ry) * (w / 2 + 0.2), y + h / 2, z + Math.cos(ry) * (w / 2 + 0.2)], ry, s: [w * 0.5, 1, 0.3], color: pick(['#ff8a2a', '#5a2a10']) });
+        y += h;
+        w *= 0.84;
+      }
+    });
+    scatter(22, 7, (x, z, ry) => { // green energy spires
+      const h = 12 + rnd() * 32;
+      neon.push({ p: [x, Y + h / 2, z], ry, s: [2.2, h, 2.2], color: '#39ff6a' });
+      blocks.push({ p: [x, Y + 2, z], ry: ry + 0.7, s: [7, 4, 7], color: '#1f241f' });
+    });
+    scatter(30, 6, (x, z, ry) => { const k = 3 + rnd() * 9; balls.push({ p: [x, Y + k * 0.3, z], s: [k, k * 0.7, k], color: '#2a211c' }); });
+    for (let i = 0; i < 28; i++) { // burning rocks hanging in the sky
+      const x = minX + rnd() * sx, z = minZ + rnd() * sz, y = 55 + rnd() * 45, k = 3 + rnd() * 6;
+      balls.push({ p: [x, y, z], s: [k, k, k], color: '#5a2410' });
+      neon.push({ p: [x, y + k, z], s: [0.7, k * 1.6, 0.7], color: '#ff6a1a' });
+    }
   } else {
     scatter(26, 8, (x, z, ry) => { // arcade cabinets
       const color = pick(['#3b1d78', '#14407a', '#7a1450']);
@@ -454,11 +515,11 @@ export function createScene(canvas) {
   let ratio = Math.min(window.devicePixelRatio || 1, 1.5);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color();
-  scene.fog = new THREE.Fog('#000', 140, 520);
+  scene.fog = new THREE.Fog('#000', 160, 620);
   applyEnvironment(renderer, scene, 0.55);
   const camera = new THREE.PerspectiveCamera(65, 1, 0.5, 900);
   const hemi = new THREE.HemisphereLight('#fff', '#000', 1.2);
-  const sun = new THREE.DirectionalLight('#fff1dc', 1.8);
+  const sun = new THREE.DirectionalLight('#fff1dc', 1.4);
   sun.position.set(0.4, 1, 0.3);
   const rim = new THREE.DirectionalLight('#3d7bff', 1.1);
   rim.position.set(-1, 0.3, -0.6);
@@ -477,7 +538,7 @@ export function createScene(canvas) {
   if (!matchMedia('(pointer: coarse)').matches) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.45, 0.5, 0.85));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.18, 0.3, 0.96));
     composer.addPass(new OutputPass());
   }
 
@@ -560,6 +621,7 @@ export function createScene(canvas) {
 
   return {
     setTrack,
+    update: (t) => world.userData.update?.(t),
     chase,
     add: (o) => scene.add(o),
     remove: (o) => scene.remove(o),

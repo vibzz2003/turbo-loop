@@ -1,24 +1,24 @@
 // Driving model, run by the server (authoritative) and by each client for its
 // own car (prediction). Both step it at the same fixed rate.
-import { HALF_WIDTH, curveAt, openSide, inLoop, wrap } from './track.js';
+import { HALF_WIDTH, HAZARDS, hazardX, curveAt, openSide, inLoop, wrap } from './track.js';
 
 export const TICK = 1 / 60;
-export const LAPS = 3;
+export const LAPS = 2;
 export const LEFT = 1, RIGHT = 2, BRAKE = 4, BOOST = 8;
 
-const CRUISE = 34, BOOSTED = 62, BRAKED = 18, ACCEL = 22, STEER = 13, GRAVITY = 30;
+const CRUISE = 34, BOOSTED = 62, BRAKED = 18, ACCEL = 22, STEER = 14, GRAVITY = 30;
 export const CAR_LEN = 3.4, CAR_WIDTH = 2;
 export const FALL_TIME = 3;
-const CONE_REACH = 2.3, CONE_WIDTH = 1.9, FLY_OFF_SPEED = 26;
+const REACH = 2.3, FLY_OFF_SPEED = 26;
 const EDGE = HALF_WIDTH - CAR_WIDTH / 2;
 
 export function gridSlot(i) {
-  return { s: -4 - Math.floor(i / 3) * 6, x: [-3.8, 0, 3.8][i % 3] };
+  return { s: -4 - Math.floor(i / 3) * 6, x: [-5, 0, 5][i % 3] };
 }
 
 export function createCar(slot) {
   const g = gridSlot(slot);
-  return { s: g.s, x: g.x, h: 0, vy: 0, v: 0, meter: 0.35, pad: 0, stun: 0, fall: 0, side: 0 };
+  return { s: g.s, x: g.x, h: 0, vy: 0, v: 0, meter: 0.35, pad: 0, stun: 0, fall: 0, side: 0, slick: 0, t: 0 };
 }
 
 // Did the car pass track position `at` while moving from a to b?
@@ -27,6 +27,8 @@ const crossed = (track, a, b, at) => wrap(track, at - a) < b - a;
 // Returns a list of events ('pad', 'jump', 'land', 'hit', 'rail') for sounds.
 export function stepCar(track, c, input, others = []) {
   const ev = [];
+  c.t++; // race clock for moving hazards
+  c.slick = Math.max(0, c.slick - TICK);
 
   // Off the track: tumble, then be put back in the middle where we left it.
   if (c.fall > 0) {
@@ -64,9 +66,10 @@ export function stepCar(track, c, input, others = []) {
 
   const dir = (input & RIGHT ? 1 : 0) - (input & LEFT ? 1 : 0);
   const grip = Math.max(0.55, Math.min(1, c.v / 12)); // can still slide when stopped
-  c.x += dir * STEER * grip * (air ? 0.4 : 1) * TICK;
+  c.x += dir * STEER * grip * (air ? 0.4 : 1) * (c.slick > 0 ? 0.15 : 1) * TICK;
+  if (c.slick > 0 && !air) c.x += Math.sin(c.slick * 9) * 7 * TICK; // skidding
   const curve = curveAt(track, c.s);
-  if (!air) c.x -= curve * c.v * c.v * 0.3 * TICK; // pushed to the outside
+  if (!air) c.x -= curve * c.v * c.v * 0.5 * TICK; // pushed to the outside
 
   if (Math.abs(c.x) > EDGE) {
     const side = Math.sign(c.x);
@@ -82,19 +85,23 @@ export function stepCar(track, c, input, others = []) {
   const from = c.s;
   c.s += c.v * TICK;
 
-  // Cones are solid: we stop in front of them and have to steer round.
+  // Solid hazards stop us until we steer round; oil makes us skid.
   if (c.h < 1.2) {
-    for (const o of track.cones) {
+    for (const o of track.hazards) {
       const gap = wrap(track, o.s - from);
-      const dx = c.x - o.x;
-      if (Math.abs(dx) >= CONE_WIDTH || gap >= CONE_REACH + c.v * TICK) continue;
-      if (gap > CONE_REACH - 0.6) {
+      if (gap >= REACH + c.v * TICK) continue;
+      const { half, solid } = HAZARDS[o.type];
+      const dx = c.x - hazardX(o, c.t);
+      if (Math.abs(dx) >= half) continue;
+      if (!solid) {
+        if (c.slick === 0 && c.v > 8) { c.slick = 1.2; c.v *= 0.8; ev.push('skid'); }
+      } else if (gap > REACH - 0.6) {
         if (c.v > 10) ev.push('hit');
-        c.s = from + Math.max(0, gap - CONE_REACH);
+        c.s = from + Math.max(0, gap - REACH);
         c.v = 0;
         c.pad = 0;
       } else {
-        c.x = o.x + (Math.sign(dx) || 1) * CONE_WIDTH; // clipped its side
+        c.x = hazardX(o, c.t) + (Math.sign(dx) || 1) * half; // clipped its side
       }
     }
   }

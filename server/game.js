@@ -2,7 +2,7 @@
 import { TICK, createCar, stepCar, raceDistance } from '../public/shared/physics.js';
 import { TRACKS, getTrack } from '../public/shared/track.js';
 
-export const CAR_MODELS = 6;
+export const CAR_MODELS = 7;
 
 const MAX_PLAYERS = 6;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -88,7 +88,7 @@ export function attachGame(wss, { countdown = 3 } = {}) {
         const c = p.car;
         return [p.id, round(c.s), round(c.x), round(c.h), round(c.vy), round(c.v),
           round(c.meter), round(c.pad), round(c.stun), p.ack, p.finish === null ? 0 : round(p.finish),
-          round(c.fall), c.side];
+          round(c.fall), c.side, round(c.slick), c.t];
       }),
     });
   }

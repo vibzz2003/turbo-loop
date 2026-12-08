@@ -11,6 +11,7 @@ export const CARS = [
   { name: 'Volt Wedge', tag: 'Electric wedge', paint: '#37c21f', accent: '#d8ff3a', card: '#178a3a' },
   { name: 'Mud Titan', tag: 'Monster truck', paint: '#ff7a00', accent: '#222222', card: '#d9620a' },
   { name: 'Comet GP', tag: 'Open-wheel racer', paint: '#d7141e', accent: '#ffffff', card: '#0f8f9c' },
+  { name: 'Doom Warden', tag: 'Doomsday war rig', paint: '#4a524e', accent: '#39ff6a', card: '#1f6b2c' },
 ];
 
 export function applyEnvironment(renderer, scene, intensity) {
@@ -171,6 +172,28 @@ const DESIGNS = [
     tail: [box(0.2, 0.12, 0.06, 0, 0.75, -1.65)],
     wheels: [[1.15, 0.5, 1.45, 0.45], [1.15, 0.6, -1.2, 0.65]],
     number: { text: '1', x: 0.94, y: 0.76, z: -0.45 },
+  }),
+  // Doom Warden: armoured war rig with a ram, blades, spikes and a green core.
+  () => ({
+    paint: [
+      side([[-2, 0.7], [1.7, 0.7], [2.2, 0.95], [1.5, 1.45], [0.4, 1.55], [-2, 1.6]], 2.1),
+      side([[-1.5, 1.5], [0.4, 1.5], [0, 2.15], [-1.3, 2.2]], 1.55),
+      box(0.35, 0.5, 2.2, -1.05, 1.5, -0.7), box(0.35, 0.5, 2.2, 1.05, 1.5, -0.7),
+    ],
+    glass: [box(1.2, 0.2, 0.08, 0, 1.9, 0.22, -0.55)],
+    chrome: [
+      side([[1.7, 0.45], [2.55, 0.6], [1.9, 1.05]], 2.2, 0.04),
+      ...[-1, 1].flatMap((d) => [spike(0.14, 0.9, d * 0.65, 2.55, -1.2, -0.5, d * -0.3), spike(0.12, 0.8, d * 1.3, 1, 1.35, 0, d * -Math.PI / 2)]),
+      tube(0.17, 1.1, -0.55, 2, -1.85, 'y'), tube(0.17, 1.1, 0.55, 2, -1.85, 'y'),
+    ],
+    black: [box(1.9, 0.3, 3.8, 0, 0.65, 0), box(1.1, 0.12, 0.9, 0, 1.55, 1), box(1.6, 0.12, 0.5, 0, 2.24, -0.7)],
+    accent: [
+      ball(0.34, 0, 1.6, 1, 1, 0.7, 1), ...[-1, 1].map((d) => box(0.05, 0.12, 3.4, d * 1.07, 1.05, -0.1)),
+      tube(0.13, 0.12, -0.55, 2.6, -1.85, 'y'), tube(0.13, 0.12, 0.55, 2.6, -1.85, 'y'),
+    ],
+    head: [box(0.4, 0.1, 0.1, -0.6, 1.3, 1.72), box(0.4, 0.1, 0.1, 0.6, 1.3, 1.72)],
+    tail: [box(1.6, 0.12, 0.06, 0, 1.25, -2.02)],
+    wheels: [[1.2, 0.68, 1.3, 0.55], [1.22, 0.78, -1.3, 0.7]],
   }),
 ];
 

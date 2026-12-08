@@ -75,8 +75,8 @@ function handle(msg) {
 
 function snapshot(msg) {
   raceTime = msg.time;
-  for (const [id, s, x, h, vy, v, meter, pad, stun, ack, finish, fall, side] of msg.cars) {
-    const state = { s, x, h, vy, v, meter, pad, stun, fall, side };
+  for (const [id, s, x, h, vy, v, meter, pad, stun, ack, finish, fall, side, slick, t] of msg.cars) {
+    const state = { s, x, h, vy, v, meter, pad, stun, fall, side, slick, t };
     const car = cars.get(id);
     if (!car) continue;
     car.net = state;
@@ -315,6 +315,7 @@ function tick() {
     unsent = [];
   }
   for (const e of events) play(e);
+  view.update(me.t);
   const pressed = (k & BOOST) && !(lastKeys & BOOST);
   if (pressed && me.meter > 0 && !me.fall) play('boost');
   lastKeys = k;
@@ -398,7 +399,7 @@ $('cars').replaceChildren(...CARS.map((c, i) => {
   return b;
 }));
 
-const THEME_COLORS = { garage: '#2550b8', bedroom: '#b5527a', arcade: '#6a24c9' };
+const THEME_COLORS = { garage: '#2550b8', bedroom: '#b5527a', arcade: '#6a24c9', doom: '#1f6b2c' };
 $('tracks').replaceChildren(...TRACKS.map((t) => {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 130;
@@ -514,6 +515,7 @@ function frame(now) {
   $('speedlines').style.transform = boosting ? `rotate(${Math.random() * 7}deg) scale(1.5)` : '';
   $('boostglow').style.opacity = boosting ? 1 : 0;
   setEngine(mine ? mine.v : 0, boosting, !!mine && $('results').hidden);
+  if (!racing && !me) view.update((idle / 18) * 60);
   view.render(dt);
   requestAnimationFrame(frame);
 }

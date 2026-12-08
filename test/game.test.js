@@ -13,12 +13,14 @@ for (const track of TRACKS) {
       assert.ok(dist(a[i].p, a[(i + 1) % a.length].p) < 3, `gap at sample ${i}`);
       for (let j = i + 1; j < a.length; j++) {
         const along = Math.min(a[j].s - a[i].s, track.length - a[j].s + a[i].s);
-        if (along > 45) assert.ok(dist(a[i].p, a[j].p) > 7, `collision near ${a[i].s.toFixed()} and ${a[j].s.toFixed()}`);
+        if (along > 45) assert.ok(dist(a[i].p, a[j].p) > 12, `collision near ${a[i].s.toFixed()} and ${a[j].s.toFixed()}`);
       }
     }
-    for (const f of [...track.pads, ...track.ramps, ...track.cones]) {
+    for (const f of [...track.pads, ...track.ramps, ...track.hazards]) {
       assert.ok(!inLoop(track, f.s) && f.s < track.length, `bad feature at ${f.s}`);
     }
+    assert.ok(track.length > 1800, `only ${track.length} long`);
+    track.hazards.slice(1).forEach((o, i) => assert.ok(o.s - track.hazards[i].s > 12, `hazards bunched at ${o.s}`));
     assert.equal(frameAt(track, 0).p.length, 3);
   });
 
@@ -32,7 +34,7 @@ for (const track of TRACKS) {
       ticks++;
     }
     const seconds = ticks * TICK;
-    assert.ok(seconds > 60 && seconds < 200, `race took ${seconds}s`);
+    assert.ok(seconds > 60 && seconds < 240, `race took ${seconds}s`);
     assert.ok(seen.has('jump') && seen.has('land'));
     assert.ok(!seen.has('fall'), 'careful driving never leaves the track');
   });
@@ -40,7 +42,7 @@ for (const track of TRACKS) {
   test(`${track.name}: flat out into a sharp bend flies off and is put back after 3 s`, () => {
     const bend = track.samples.find((a) => openSide(a.curve) && a.s > 20);
     const side = openSide(bend.curve);
-    const car = { ...createCar(0), s: bend.s, x: side * 5.5, v: 60 };
+    const car = { ...createCar(0), s: bend.s, x: side * 7.5, v: 60 };
     let events = [];
     for (let i = 0; i < 30 && !car.fall; i++) events = stepCar(track, car, side > 0 ? RIGHT : LEFT);
     assert.deepEqual(events, ['fall']);
@@ -51,13 +53,21 @@ for (const track of TRACKS) {
   });
 
   test(`${track.name}: a cone stops the car until it steers round`, () => {
-    const cone = track.cones[0];
+    const cone = track.hazards.find((o) => o.type === 'cone');
     const car = { ...createCar(0), s: cone.s - 10, x: cone.x, v: 34 };
     for (let i = 0; i < 60; i++) stepCar(track, car, 0);
     assert.ok(car.s < cone.s && car.v < 1, `passed the cone: ${car.s - cone.s}, v ${car.v}`);
     const away = cone.x > 0 ? LEFT : RIGHT;
     for (let i = 0; i < 90; i++) stepCar(track, car, i < 25 ? away : 0);
     assert.ok(car.s > cone.s, 'got round it');
+  });
+
+  test(`${track.name}: oil makes the car skid`, () => {
+    const oil = track.hazards.find((o) => o.type === 'oil');
+    const car = { ...createCar(0), s: oil.s - 10, x: oil.x, v: 34 };
+    const seen = [];
+    for (let i = 0; i < 30; i++) seen.push(...stepCar(track, car, 0));
+    assert.ok(seen.includes('skid') && car.slick > 0);
   });
 }
 

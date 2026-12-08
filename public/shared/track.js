@@ -2,7 +2,18 @@
 // Pure math, no libraries. A car lives in track coordinates: s (distance along
 // the track), x (sideways, + is right) and h (height above the surface).
 
-export const HALF_WIDTH = 7;
+export const HALF_WIDTH = 9;
+const SPREAD = 1.7, RISE = 1.3; // how much the layouts below are enlarged
+
+// Hazards: half = how close sideways counts as touching. 'slider' moves.
+export const HAZARDS = {
+  cone: { half: 1.9, solid: true },
+  barrier: { half: 3.1, solid: true },
+  slider: { half: 2.4, solid: true, swing: 5.5 },
+  oil: { half: 2.8, solid: false },
+};
+// Sideways position of a hazard after t ticks of the race.
+export const hazardX = (o, t) => (o.type === 'slider' ? Math.sin(t * 0.025 + o.s) * HAZARDS.slider.swing : o.x);
 
 // Each track: control points [x, height, z] and the points that carry a loop.
 // Features are given as fractions of the way round.
@@ -17,10 +28,10 @@ const DEFS = [
     loops: [{ cp: 1, r: 15 }, { cp: 12, r: 13 }],
     pads: [[0.04, 0], [0.22, -3.5], [0.42, 3.5], [0.6, 0], [0.74, 0]],
     ramps: [0.3, 0.5, 0.68],
-    cones: [[0.18, 3], [0.24, -1], [0.34, 4], [0.45, -4], [0.55, 0], [0.64, -3.5], [0.65, 4], [0.88, 1]],
+    hazards: [[0.1, 'barrier', 4], [0.15, 'cone', -2], [0.2, 'oil', 0], [0.26, 'slider', 0], [0.33, 'cone', 5], [0.37, 'barrier', -4.5], [0.45, 'oil', 3], [0.52, 'slider', 0], [0.57, 'cone', 0], [0.64, 'barrier', 5], [0.7, 'oil', -3], [0.78, 'slider', 0], [0.86, 'cone', -5], [0.91, 'barrier', 0], [0.96, 'cone', 3]],
   },
   {
-    id: 'crossover', name: 'Crossover Eight', blurb: 'A figure eight with a high bridge', theme: 'bedroom',
+    id: 'crossover', name: 'Crossover Eight', blurb: 'A figure eight with a high bridge', theme: 'bedroom', spread: 2.1,
     points: [
       [0, 4, -60], [0, 4, 0], [0, 4, 60], [30, 6, 125], [95, 10, 135], [135, 14, 90], [120, 20, 25],
       [60, 25, -35], [0, 27, -55], [-60, 23, -65], [-125, 14, -85], [-140, 8, -145], [-90, 4, -175], [-25, 4, -135],
@@ -28,7 +39,7 @@ const DEFS = [
     loops: [{ cp: 1, r: 13 }],
     pads: [[0.03, 0], [0.3, 3.5], [0.52, 0], [0.7, -3.5], [0.93, 0]],
     ramps: [0.24, 0.44, 0.82],
-    cones: [[0.2, -3], [0.34, 1], [0.4, 4], [0.6, -4], [0.66, 2], [0.76, 0], [0.88, -2]],
+    hazards: [[0.09, 'cone', -4], [0.14, 'barrier', 4], [0.2, 'oil', -2], [0.28, 'slider', 0], [0.34, 'cone', 1], [0.4, 'barrier', -5], [0.47, 'oil', 3], [0.57, 'slider', 0], [0.63, 'cone', 5], [0.7, 'barrier', 0], [0.77, 'oil', -4], [0.85, 'slider', 0], [0.9, 'cone', -1]],
   },
   {
     id: 'frenzy', name: 'Loop Frenzy', blurb: 'Three loops and big air', theme: 'arcade',
@@ -39,9 +50,26 @@ const DEFS = [
     loops: [{ cp: 1, r: 14 }, { cp: 2, r: 11 }, { cp: 8, r: 16 }],
     pads: [[0.02, 0], [0.36, -3.5], [0.5, 0], [0.76, 3.5]],
     ramps: [0.4, 0.73, 0.88],
-    cones: [[0.33, 2], [0.46, -4], [0.53, 3], [0.8, -2], [0.93, 4]],
+    hazards: [[0.12, 'cone', 3], [0.3, 'slider', 0], [0.36, 'barrier', -5], [0.44, 'oil', 2], [0.5, 'barrier', 5], [0.57, 'slider', 0], [0.7, 'cone', -3], [0.76, 'oil', -2], [0.82, 'barrier', 0], [0.89, 'slider', 0], [0.95, 'cone', 4]],
+  },
+  {
+    id: 'doomsday', name: 'Doomsday Citadel', blurb: 'The longest run, through a falling world', theme: 'doom',
+    points: [
+      [0, 6, -90], [0, 6, 0], [0, 6, 90], [10, 10, 170], [70, 22, 215], [145, 30, 195], [160, 20, 120],
+      [105, 10, 70], [120, 8, -5], [200, 14, -20], [265, 26, 25], [320, 18, -30], [305, 8, -120],
+      [230, 6, -150], [150, 18, -190], [60, 30, -200], [10, 14, -165],
+    ],
+    loops: [{ cp: 1, r: 18 }, { cp: 13, r: 15 }],
+    pads: [[0.03, 0], [0.2, -4], [0.38, 4], [0.55, 0], [0.72, -4], [0.9, 0]],
+    ramps: [0.16, 0.33, 0.5, 0.67, 0.86],
+    hazards: [[0.09, 'oil', 3], [0.13, 'slider', 0], [0.19, 'barrier', 5], [0.24, 'cone', -3], [0.29, 'slider', 0], [0.36, 'barrier', -5], [0.42, 'oil', -2], [0.47, 'slider', 0], [0.53, 'barrier', 0], [0.6, 'slider', 0], [0.65, 'oil', 4], [0.7, 'barrier', 5], [0.76, 'slider', 0], [0.81, 'cone', 0], [0.84, 'barrier', -4], [0.93, 'slider', 0]],
   },
 ];
+
+// Bends this tight have no outer rail: too fast and you fly off.
+export const SHARP = 0.0095;
+// Which side (-1 or 1) is open at this point, or 0 where both rails stand.
+export const openSide = (curve) => (Math.abs(curve) > SHARP ? -Math.sign(curve) : 0);
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const sub = (a, b) => add(a, b, -1);
@@ -84,9 +112,10 @@ const SHIFT = HALF_WIDTH + 1.5; // sideways offset so a loop doesn't hit itself
 const EASE = 35;
 
 function build(def) {
+  const points = def.points.map(([x, y, z]) => [x * (def.spread || SPREAD), y * RISE, z * (def.spread || SPREAD)]);
   const STEP = 1.5;
   const LOOPS = def.loops;
-  const base = basePath(def.points, STEP);
+  const base = basePath(points, STEP);
   const n = base.length;
   const flatRight = (i) => {
     const t = sub(base[(i + 1) % n], base[(i + n - 1) % n]);
@@ -95,7 +124,7 @@ function build(def) {
   const pts = [];
   const loopRanges = [];
   const loopAt = LOOPS.map(({ cp }) => {
-    const dist = (i) => len(sub(base[i], def.points[cp]));
+    const dist = (i) => len(sub(base[i], points[cp]));
     return base.reduce((best, _, i) => (dist(i) < dist(best) ? i : best), 0);
   });
 
@@ -154,17 +183,33 @@ function build(def) {
   });
 
   const loops = loopRanges.map(([a, b]) => [samples[a].s, samples[b].s]);
-  // Keep features out of loops and their run-ups.
+  // Keep features out of loops and their run-ups; hazards also out of open bends.
   const clear = (f) => {
     let d = f * length;
-    for (const [a, b] of loops) if (d > a - 30 && d < b + 40) d = b + 40;
+    for (const [a, b] of loops) if (d > a - 40 && d < b + 45) d = b + 45;
     return d;
+  };
+  const bendNear = (d) => samples.some((a) => Math.abs(a.s - d) < 28 && Math.abs(a.curve) > SHARP);
+  const open = (f) => {
+    let d = clear(f);
+    for (let i = 0; i < 80 && bendNear(d); i++) d = clear((d + 5) / length);
+    return d;
+  };
+  // Never two hazards close together; drop any that no longer fit.
+  const spaced = (list) => {
+    const out = [];
+    for (const o of list.sort((a, b) => a.s - b.s)) {
+      const min = out.length ? out[out.length - 1].s + 28 : 60;
+      if (o.s < min) o.s = open(min / length);
+      if (o.s < length - 40 && (!out.length || o.s > out[out.length - 1].s + 20)) out.push(o);
+    }
+    return out;
   };
   return {
     id: def.id, name: def.name, blurb: def.blurb, theme: def.theme, samples, length, loops,
     pads: def.pads.map(([f, x]) => ({ s: clear(f), x })),
     ramps: def.ramps.map((f) => ({ s: clear(f) })),
-    cones: def.cones.map(([f, x]) => ({ s: clear(f), x })),
+    hazards: spaced(def.hazards.map(([f, type, x]) => ({ s: open(f), type, x }))),
   };
 }
 
@@ -182,11 +227,6 @@ function indexAt(track, s) {
   }
   return lo;
 }
-
-// Bends this tight have no outer rail: too fast and you fly off.
-export const SHARP = 0.016;
-// Which side (-1 or 1) is open at this point, or 0 where both rails stand.
-export const openSide = (curve) => (Math.abs(curve) > SHARP ? -Math.sign(curve) : 0);
 
 export function curveAt(track, s) { return track.samples[indexAt(track, wrap(track, s))].curve; }
 export function inLoop(track, s) { const w = wrap(track, s); return track.loops.some(([a, b]) => w >= a && w <= b); }

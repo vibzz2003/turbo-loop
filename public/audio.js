@@ -125,6 +125,7 @@ export function play(name) {
   else if (name === 'land') { tone(90, 0.18, { type: 'sine', to: 45, vol: 0.5 }); hiss(0.12, 500, 150, { vol: 0.25 }); }
   else if (name === 'hit') { tone(110, 0.3, { type: 'sine', to: 40, vol: 0.7 }); hiss(0.25, 1500, 200, { vol: 0.45 }); }
   else if (name === 'bump') tone(140, 0.12, { type: 'sine', to: 70, vol: 0.3 });
+  else if (name === 'skid') hiss(0.9, 2600, 900, { vol: 0.25 });
   else if (name === 'rail') hiss(0.25, 1800, 1200, { vol: 0.07 });
   else if (name === 'fall') { tone(700, 1.1, { type: 'sine', to: 90, vol: 0.25 }); hiss(0.5, 2500, 300, { vol: 0.3 }); }
   else if (name === 'reset') [440, 660].forEach((f, i) => tone(f, 0.18, { at: t + i * 0.1 }));
